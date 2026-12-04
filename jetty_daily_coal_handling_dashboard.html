@@ -1,0 +1,2544 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jetty Daily Coal Handling Dashboard</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Chart.js untuk grafik interaktif -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- ExcelJS untuk export file .xlsx asli dengan formula dan styling -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            jetty: {
+              900: '#0f3825',
+              800: '#164a32',
+              700: '#1d5e40',
+              600: '#257650',
+              100: '#e6f4ec',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #eef2f5;
+      color: #1e293b;
+    }
+
+    /* Scrollbar halus bergaya aplikasi spreadsheet modern */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #e2e8f0;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+
+    /* Gaya Tab Sheet di bagian bawah mirip Microsoft Excel */
+    .excel-tab {
+      position: relative;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .excel-tab.active {
+      background-color: #ffffff;
+      color: #0f3825;
+      font-weight: 700;
+      box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.08);
+      z-index: 10;
+    }
+    .excel-tab.active::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background-color: currentColor;
+    }
+
+    /* Input bergaya sel Excel */
+    .cell-input {
+      width: 100%;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 4px 6px;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+    .cell-input:hover {
+      border-color: #cbd5e1;
+      background-color: #f8fafc;
+    }
+    .cell-input:focus {
+      outline: none;
+      border-color: #16a34a;
+      background-color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.15);
+    }
+
+    /* Animasi toast notifikasi */
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-enter {
+      animation: slideUpFade 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden antialiased">
+
+  <!-- ===================================================================== -->
+  <!-- TOP EXCEL-STYLE APPLICATION BAR                                       -->
+  <!-- ===================================================================== -->
+  <header class="bg-slate-900 text-white px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 border-b border-slate-700 z-30">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <!-- Tombol Menu Mobile -->
+      <button id="mobileMenuBtn" onclick="toggleMobileSidebar()" class="lg:hidden p-2 rounded-lg hover:bg-slate-800 text-slate-200 focus:outline-none" aria-label="Buka Menu">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+
+      <!-- Ikon Excel Badge -->
+      <div class="w-7 h-7 rounded-md bg-emerald-600 flex items-center justify-center font-extrabold text-xs tracking-tight shadow-sm shrink-0">
+        XLS
+      </div>
+
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="text-xs sm:text-sm font-semibold truncate">Jetty_Daily_Coal_Handling_Dashboard.xlsx</h1>
+          <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            Auto-Calc Aktif
+          </span>
+        </div>
+        <p class="text-[10px] text-slate-400 hidden sm:block">Interactive Spreadsheet Workspace · Edit data di tab input & export langsung ke .xlsx</p>
+      </div>
+    </div>
+
+    <!-- Tombol Aksi Utama -->
+    <div class="flex items-center gap-2 shrink-0">
+      <button onclick="resetDemoData()" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+        Reset Demo
+      </button>
+
+      <button id="exportExcelBtn" onclick="exportToExcel()" class="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+        </svg>
+        <span>Export Excel (.xlsx)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN WORKSPACE (SIDEBAR + ACTIVE SHEET VIEWPORT)                      -->
+  <!-- ===================================================================== -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- Backdrop Mobile Sidebar -->
+    <div id="sidebarBackdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
+
+    <!-- LEFT EMERALD SIDEBAR (Persis seperti panel kiri pada Excel) -->
+    <aside id="leftSidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-60 bg-jetty-900 text-white flex flex-col shrink-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 overflow-y-auto shadow-xl lg:shadow-none">
+      <!-- Brand Header -->
+      <div class="p-4 border-b border-white/10">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-lg font-extrabold tracking-wide text-white leading-tight">JETTY OPS</div>
+            <div class="text-[11px] text-emerald-200/90 font-medium">Coal Handling Dashboard</div>
+            <div id="sidebarJettyName" class="text-[10px] text-emerald-300/75 mt-0.5">Jetty Dusun Kemawen</div>
+          </div>
+          <button onclick="toggleMobileSidebar()" class="lg:hidden p-1.5 rounded-lg hover:bg-white/10 text-emerald-200">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Report Date Summary Box -->
+      <div class="px-4 py-3 border-b border-white/10 bg-black/15">
+        <div class="text-[9px] uppercase tracking-wider text-emerald-300/80 font-semibold">Report Date</div>
+        <div id="sidebarReportDate" class="text-base font-bold text-white mt-0.5">29 Nov 2026</div>
+        <div id="sidebarDayProgress" class="text-[10px] text-emerald-200/80 mt-0.5">Day 4 of 30 · 26 days to go</div>
+        <div id="sidebarLatestData" class="text-[9px] text-emerald-300/70 mt-1">Latest data: 29 Nov 2026</div>
+      </div>
+
+      <!-- Menu Navigasi Sheet -->
+      <div class="px-3 py-3 flex-1">
+        <div class="px-2 text-[9px] uppercase tracking-wider text-emerald-300/70 font-semibold mb-1.5">Menu</div>
+        <nav id="sidebarNav" class="space-y-0.5 text-xs">
+          <!-- Di-render secara dinamis via JS -->
+        </nav>
+
+        <!-- Data Health Panel -->
+        <div class="mt-5 p-3 rounded-xl bg-black/25 border border-white/10">
+          <div class="text-[9px] uppercase tracking-wider text-emerald-300/80 font-semibold">Data Health</div>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="sidebarHealthCount" class="text-2xl font-extrabold text-amber-400">133</span>
+            <span class="text-[10px] text-emerald-100/80">baris input perlu dicek</span>
+          </div>
+          <div id="sidebarAlertSummary" class="text-[10px] text-rose-300 font-medium mt-1">9 alert aktif · 2 kritis</div>
+          <button onclick="switchTab('Data_Check')" class="mt-2.5 w-full text-left px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-emerald-100 transition flex items-center justify-between">
+            <span>Buka Data Check</span>
+            <span>→</span>
+          </button>
+        </div>
+
+        <!-- Update Harian Checklist -->
+        <div class="mt-4 px-2 pb-2">
+          <div class="text-[9px] uppercase tracking-wider text-emerald-300/70 font-semibold mb-2">Update Harian</div>
+          <ol class="space-y-1.5 text-[10px] text-emerald-100/85">
+            <li class="flex items-start gap-2"><span class="w-4 h-4 rounded bg-emerald-700/80 text-[9px] flex items-center justify-center shrink-0 font-bold">1</span><span>Paste data hauling</span></li>
+            <li class="flex items-start gap-2"><span class="w-4 h-4 rounded bg-emerald-700/80 text-[9px] flex items-center justify-center shrink-0 font-bold">2</span><span>Paste data crushing</span></li>
+            <li class="flex items-start gap-2"><span class="w-4 h-4 rounded bg-emerald-700/80 text-[9px] flex items-center justify-center shrink-0 font-bold">3</span><span>Isi barging (jika ada)</span></li>
+            <li class="flex items-start gap-2"><span class="w-4 h-4 rounded bg-emerald-700/80 text-[9px] flex items-center justify-center shrink-0 font-bold">4</span><span>Isi catatan, cek alert</span></li>
+            <li class="flex items-start gap-2"><span class="w-4 h-4 rounded bg-emerald-700/80 text-[9px] flex items-center justify-center shrink-0 font-bold">5</span><span>Pilih tanggal (opsional)</span></li>
+          </ol>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT VIEWPORT (Menampilkan sheet yang sedang aktif) -->
+    <main id="sheetViewport" class="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 lg:p-5 bg-[#eef2f5]">
+      <!-- Konten tab aktif akan dirender di sini -->
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM EXCEL WORKSHEET TABS BAR                                       -->
+  <!-- ===================================================================== -->
+  <footer class="bg-slate-200 border-t border-slate-300 px-2 pt-1 flex items-center justify-between gap-2 shrink-0 z-20">
+    <div id="bottomSheetTabs" class="flex items-end gap-1 overflow-x-auto pb-0.5 no-scrollbar">
+      <!-- Tab berwarna ala Excel dirender via JS -->
+    </div>
+    <div class="hidden md:flex items-center gap-3 text-[11px] text-slate-600 px-2 pb-1 shrink-0">
+      <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Ready</span>
+      <span id="footerRowCount">10 Sheets</span>
+    </div>
+  </footer>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-14 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT LOGIC: STATE, CALCULATIONS, CHARTS & EXCELJS EXPORT        -->
+  <!-- ===================================================================== -->
+  <script>
+    // =========================================================================
+    // 1. KONFIGURASI TAB & DATA AWAL (MENIRU PERSIS DATA PADA FOTO)
+    // =========================================================================
+    const SHEET_TABS = [
+      { id: 'Dashboard',          label: 'Dashboard',          menuLabel: 'Dashboard',       color: '#166534', bg: '#dcfce7', text: '#14532d', icon: '📊' },
+      { id: 'Panduan',            label: 'Panduan',            menuLabel: 'Panduan',         color: '#0f766e', bg: '#ccfbf1', text: '#115e59', icon: '📘' },
+      { id: 'Input_Hauling_SIP',  label: 'Input_Hauling_SIP',  menuLabel: 'Hauling SIP',     color: '#15803d', bg: '#bbf7d0', text: '#14532d', icon: '🚛' },
+      { id: 'Input_Hauling_MBG',  label: 'Input_Hauling_MBG',  menuLabel: 'Hauling MBG',     color: '#16a34a', bg: '#bbf7d0', text: '#14532d', icon: '🚚' },
+      { id: 'Input_Crushing',     label: 'Input_Crushing',     menuLabel: 'Crushing',        color: '#ea580c', bg: '#fed7aa', text: '#7c2d12', icon: '⚙️' },
+      { id: 'Input_Barging',      label: 'Input_Barging',      menuLabel: 'Barging',         color: '#2563eb', bg: '#bfdbfe', text: '#1e3a8a', icon: '🚢' },
+      { id: 'Input_StockOpname',  label: 'Input_StockOpname',  menuLabel: 'Stock Opname',    color: '#0e7490', bg: '#cffafe', text: '#164e63', icon: '⛰️' },
+      { id: 'Input_Catatan',      label: 'Input_Catatan',      menuLabel: 'Catatan Harian',  color: '#475569', bg: '#e2e8f0', text: '#1e293b', icon: '📝' },
+      { id: 'Setup',              label: 'Setup',              menuLabel: 'Setup',           color: '#1e3a8a', bg: '#dbeafe', text: '#1e3a8a', icon: '🛠️' },
+      { id: 'Data_Check',         label: 'Data_Check',         menuLabel: 'Data Check',      color: '#b91c1c', bg: '#fee2e2', text: '#7f1d1d', icon: '🔍' },
+    ];
+
+    // Fungsi pembuat data demo awal (sesuai angka pada foto)
+    function createInitialState() {
+      return {
+        activeTab: 'Dashboard',
+        selectedDate: '', // kosong = otomatis mengikuti latest data (2026-11-29)
+        setup: {
+          companyName: 'PT LAUTAN HUTAN LESTARI',
+          jettyName: 'Jetty Dusun Kemawen',
+          location: 'Kemawen, Muara Teweh, Barito Utara, Kalimantan Tengah',
+          periodName: 'Dec 2026',
+          periodStart: '2026-11-26',
+          periodEnd: '2026-12-25',
+          planHaulingDay: 1793,
+          planCrushingDay: 1793,
+          planHaulingYtd: 582600,
+          planCrushingYtd: 612600,
+          romJettyCapacity: 158000,
+          // Baseline YTD sebelum periode Dec 2026 (Jan - 25 Nov 2026)
+          ytdHaulingPrior: 442400,
+          ytdCrushingPrior: 73269,
+          ytdBargingPrior: 769861,
+          // Jumlah anomaly historis (simulasi baris input perlu dicek)
+          haulingCheckBase: 22,
+          crushingCheckBase: 108
+        },
+        // Data tren bulanan YTD 2026 (Jan - Nov, Dec dihitung dinamis dari MTD)
+        monthlyYtd: [
+          { month: 'Jan', hauling: 72000, crushing: 18500, barging: 162000, planHauling: 52000 },
+          { month: 'Feb', hauling: 58000, crushing: 14200, barging: 98000,  planHauling: 48000 },
+          { month: 'Mar', hauling: 69000, crushing: 16400, barging: 188000, planHauling: 54000 },
+          { month: 'Apr', hauling: 61000, crushing: 11200, barging: 132000, planHauling: 52000 },
+          { month: 'May', hauling: 55000, crushing: 7500,  barging: 65000,  planHauling: 54000 },
+          { month: 'Jun', hauling: 49000, crushing: 4100,  barging: 68000,  planHauling: 52000 },
+          { month: 'Jul', hauling: 38000, crushing: 1100,  barging: 39000,  planHauling: 54000 },
+          { month: 'Aug', hauling: 22400, crushing: 269,   barging: 17861,  planHauling: 54000 },
+          { month: 'Sep', hauling: 11000, crushing: 0,     barging: 0,      planHauling: 52000 },
+          { month: 'Oct', hauling: 7000,  crushing: 0,     barging: 0,      planHauling: 54000 },
+          { month: 'Nov', hauling: 0,     crushing: 0,     barging: 0,      planHauling: 54000 },
+          { month: 'Dec', hauling: 0,     crushing: 0,     barging: 0,      planHauling: 53790 }
+        ],
+        // Tab Input_Hauling_SIP
+        haulingSIP: [
+          { id: 1, date: '2026-11-26', shift: 'Shift 1', contractor: 'PT. BPH', customer: 'PT LAAH', product: 'ROM LS-LA', ritase: 6, qty: 152.0, note: 'Normal hauling' },
+          { id: 2, date: '2026-11-27', shift: 'Shift 1', contractor: 'PT. BPH', customer: 'PT LAAH', product: 'ROM LS-LA', ritase: 5, qty: 128.0, note: 'Normal hauling' },
+          { id: 3, date: '2026-11-28', shift: 'Shift 1', contractor: 'PT. BPH', customer: 'PT LAAH', product: 'ROM LS-HA', ritase: 4, qty: 106.0, note: 'Jalan licin sore' },
+          { id: 4, date: '2026-11-29', shift: 'Shift 1', contractor: 'PT. BPH', customer: 'PT LAAH', product: 'ROM LS-LA', ritase: 0, qty: 0.0,   note: 'Standby hujan pagi' },
+          { id: 5, date: '2026-11-28', shift: 'Shift 1', contractor: 'PT. BPH', customer: 'PT LAAH', product: 'ROM LS-LA', ritase: 0, qty: 0.0,   note: 'Cek tiket timbang' },
+          { id: 6, date: '2026-11-27', shift: 'Shift 1', contractor: 'PT. BPH', customer: 'PT LAAH', product: 'ROM LS-HA', ritase: 0, qty: 0.0,   note: 'Belum input ritase' }
+        ],
+        // Tab Input_Hauling_MBG
+        haulingMBG: [
+          { id: 1, date: '2026-11-26', shift: 'Shift 1', contractor: 'PT. BPH', customer: 'MBG', product: 'ROM MBG', ritase: 0, qty: 0.0, note: 'Tidak ada jadwal' },
+          { id: 2, date: '2026-11-29', shift: 'Shift 1', contractor: 'PT. BPH', customer: 'MBG', product: 'ROM MBG', ritase: 0, qty: 0.0, note: 'Tidak ada jadwal' }
+        ],
+        // Tab Input_Crushing
+        crushing: [
+          { id: 1, date: '2026-11-26', shift: 'Shift 1', unit: 'Crusher 01', runHours: 6.5, product: 'Crushed LS-LA', qty: 115.0, note: 'Operasi normal' },
+          { id: 2, date: '2026-11-27', shift: 'Shift 1', unit: 'Crusher 01', runHours: 7.2, product: 'Crushed LS-LA', qty: 135.0, note: 'Operasi normal' },
+          { id: 3, date: '2026-11-28', shift: 'Shift 1', unit: 'Crusher 01', runHours: 0.0, product: 'Crushed LS-HA', qty: 0.0,   note: 'Maintenance belt' },
+          { id: 4, date: '2026-11-29', shift: 'Shift 1', unit: 'Crusher 01', runHours: 8.4, product: 'Crushed LS-LA', qty: 0.0,   note: 'Idle/running tanpa feed tercatat' }
+        ],
+        // Tab Input_Barging
+        barging: [
+          {
+            id: 1,
+            date: '2026-11-29',
+            barge: 'TB. AMANDO PERKASA 02 / BG. ASIHINDO MARITIM 3002',
+            si: '260/UL-HOU/XI/2026',
+            status: 'Completed',
+            start: '28 Nov 19:35',
+            complete: '29 Nov 09:30',
+            duration: 13.9,
+            ewh: 7.25,
+            qtyToday: 1783.7,
+            qtyTotal: 7895.0
+          }
+        ],
+        // Tab Input_StockOpname (posisi per 29 Nov 2026)
+        stockOpname: [
+          { id: 1, group: 'ROM',     name: 'ROM LS-LA',     inJettyCap: true,  qty: 99351.0,  cv: 4610, ts: 0.42, ash: 7.10, tm: 35.80 },
+          { id: 2, group: 'ROM',     name: 'ROM LS-HA',     inJettyCap: true,  qty: 35978.0,  cv: 4590, ts: 0.40, ash: 7.35, tm: 36.10 },
+          { id: 3, group: 'ROM',     name: 'ROM HS-HA',     inJettyCap: true,  qty: 6666.0,   cv: 4550, ts: 0.95, ash: 7.60, tm: 36.40 },
+          { id: 4, group: 'ROM',     name: 'ROM MBG',       inJettyCap: false, qty: 7454.4,   cv: 4630, ts: 0.38, ash: 6.95, tm: 35.50 },
+          { id: 5, group: 'CRUSHED', name: 'Crushed LS-LA', inJettyCap: false, qty: -3077.0,  cv: 4625, ts: 0.22, ash: 8.30, tm: 35.60 },
+          { id: 6, group: 'CRUSHED', name: 'Crushed LS-HA', inJettyCap: false, qty: -1727.0,  cv: 4620, ts: 0.24, ash: 8.40, tm: 35.68 },
+          { id: 7, group: 'CRUSHED', name: 'Crushed HS-HA', inJettyCap: false, qty: 0.0,      cv: 0,    ts: 0,    ash: 0,    tm: 0 }
+        ],
+        // Tab Input_Catatan
+        catatan: [
+          {
+            id: 1,
+            date: '2026-11-28',
+            weather: 'HUJAN RINGAN',
+            rainHours: 1.5,
+            rainfallMm: 9.2,
+            shift1: 'Hauling berjalan sampai pukul 14:30, lalu hujan ringan di KM 8.',
+            shift2: 'Persiapan sandar BG. Asihindo Maritim 3002 pukul 19:35.'
+          },
+          {
+            id: 2,
+            date: '2026-11-29',
+            weather: 'CERAH',
+            rainHours: 2.0,
+            rainfallMm: 14.5,
+            shift1: 'Kondisi jalan di beberapa titik berlubang serta bergelombang · Jetty hujan 2,00 jam (07:00-08:30) (12:30-13:00) dengan curah hujan 14,5 mm',
+            shift2: 'Kondisi jalan di beberapa titik berlubang serta bergelombang'
+          }
+        ]
+      };
+    }
+
+    // Muat state dari localStorage jika ada, agar perubahan tersimpan
+    let appState = loadState();
+    let dailyChartInstance = null;
+    let monthlyChartInstance = null;
+    let shiftChartInstance = null;
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem('jetty_coal_dashboard_v1');
+        if (saved) return JSON.parse(saved);
+      } catch (err) {
+        console.warn('Gagal memuat state tersimpan, memakai data demo:', err);
+      }
+      return createInitialState();
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem('jetty_coal_dashboard_v1', JSON.stringify(appState));
+      } catch (err) {
+        console.warn('Gagal menyimpan state:', err);
+      }
+    }
+
+    function resetDemoData() {
+      appState = createInitialState();
+      saveState();
+      renderAll();
+      showToast('Data demo berhasil dikembalikan ke kondisi awal.', 'success');
+    }
+
+    // =========================================================================
+    // 2. UTILITAS FORMAT ANGKA & TANGGAL (STANDAR INDONESIA: 1.783,7)
+    // =========================================================================
+    function fmtNum(val, decimals = 1) {
+      const n = Number(val) || 0;
+      return new Intl.NumberFormat('id-ID', {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals
+      }).format(n);
+    }
+
+    function fmtInt(val) {
+      return fmtNum(val, 0);
+    }
+
+    function fmtDateShort(isoStr) {
+      if (!isoStr) return '-';
+      const d = new Date(isoStr + 'T00:00:00');
+      if (isNaN(d.getTime())) return isoStr;
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+    }
+
+    function fmtDayLabel(isoStr) {
+      const d = new Date(isoStr + 'T00:00:00');
+      return String(d.getDate());
+    }
+
+    function getDateRangeArray(startIso, endIso) {
+      const dates = [];
+      const cur = new Date(startIso + 'T00:00:00');
+      const end = new Date(endIso + 'T00:00:00');
+      let guard = 0;
+      while (cur <= end && guard < 60) {
+        dates.push(cur.toISOString().slice(0, 10));
+        cur.setDate(cur.getDate() + 1);
+        guard++;
+      }
+      return dates;
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-700 text-white border-emerald-500',
+        error:   'bg-rose-700 text-white border-rose-500',
+        info:    'bg-slate-800 text-white border-slate-600'
+      };
+      toast.className = `toast-enter pointer-events-auto px-4 py-2.5 rounded-xl border shadow-lg text-xs font-medium flex items-center gap-2 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<span>${type === 'success' ? '✅' : type === 'error' ? '⚠️' : 'ℹ️'}</span><span>${message}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.3s';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    // =========================================================================
+    // 3. MESIN KALKULASI OTOMATIS (MENGGANTIKAN RUMUS EXCEL SECARA REAL-TIME)
+    // =========================================================================
+    function computeMetrics() {
+      const s = appState.setup;
+      const allHauling = [...appState.haulingSIP, ...appState.haulingMBG];
+
+      // Deteksi tanggal data terakhir secara otomatis
+      const allDates = [
+        ...allHauling.map(r => r.date),
+        ...appState.crushing.map(r => r.date),
+        ...appState.barging.map(r => r.date),
+        ...appState.catatan.map(r => r.date)
+      ].filter(Boolean).sort();
+
+      const latestDate = allDates.length ? allDates[allDates.length - 1] : s.periodStart;
+      const reportDate = appState.selectedDate || latestDate;
+
+      // Hitung Day X of 30
+      const periodDates = getDateRangeArray(s.periodStart, s.periodEnd);
+      const totalDays = periodDates.length || 30;
+      const startMs = new Date(s.periodStart + 'T00:00:00').getTime();
+      const repMs = new Date(reportDate + 'T00:00:00').getTime();
+      const dayOfPeriod = Math.max(1, Math.min(totalDays, Math.floor((repMs - startMs) / 86400000) + 1));
+      const daysRemaining = Math.max(0, totalDays - dayOfPeriod);
+
+      // Filter MTD (PeriodStart <= date <= reportDate)
+      const isMTD = (d) => d >= s.periodStart && d <= reportDate;
+
+      // --- HAULING ---
+      const haulingToday = allHauling.filter(r => r.date === reportDate).reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+      const haulingMtd = allHauling.filter(r => isMTD(r.date)).reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+      const haulingPlanMtd = s.planHaulingDay * dayOfPeriod;
+      const haulingMtdPct = haulingPlanMtd > 0 ? (haulingMtd / haulingPlanMtd) * 100 : 0;
+      const haulingTodayPct = s.planHaulingDay > 0 ? (haulingToday / s.planHaulingDay) * 100 : 0;
+      const haulingYtd = s.ytdHaulingPrior + haulingMtd;
+      const haulingYtdPct = s.planHaulingYtd > 0 ? (haulingYtd / s.planHaulingYtd) * 100 : 0;
+
+      // --- CRUSHING ---
+      const crushingToday = appState.crushing.filter(r => r.date === reportDate).reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+      const crushingMtd = appState.crushing.filter(r => isMTD(r.date)).reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+      const crushingPlanMtd = s.planCrushingDay * dayOfPeriod;
+      const crushingMtdPct = crushingPlanMtd > 0 ? (crushingMtd / crushingPlanMtd) * 100 : 0;
+      const crushingTodayPct = s.planCrushingDay > 0 ? (crushingToday / s.planCrushingDay) * 100 : 0;
+      const crushingYtd = s.ytdCrushingPrior + crushingMtd;
+      const crushingYtdPct = s.planCrushingYtd > 0 ? (crushingYtd / s.planCrushingYtd) * 100 : 0;
+
+      // --- BARGING ---
+      const bargingInPeriod = appState.barging.filter(r => isMTD(r.date));
+      const bargingToday = appState.barging.filter(r => r.date === reportDate).reduce((sum, r) => sum + (Number(r.qtyToday) || 0), 0);
+      const bargingMtd = bargingInPeriod.reduce((sum, r) => sum + (Number(r.qtyTotal) || 0), 0);
+      const bargingEwhTotal = bargingInPeriod.reduce((sum, r) => sum + (Number(r.ewh) || 0), 0);
+      const bargingRateAvg = bargingEwhTotal > 0 ? bargingMtd / bargingEwhTotal : 0;
+      const bargingYtd = s.ytdBargingPrior + bargingMtd;
+
+      // --- STOCK POSITION ---
+      const romItems = appState.stockOpname.filter(i => i.group === 'ROM');
+      const crushedItems = appState.stockOpname.filter(i => i.group === 'CRUSHED');
+      const romTotal = romItems.reduce((sum, i) => sum + (Number(i.qty) || 0), 0);
+      const romJettyQty = romItems.filter(i => i.inJettyCap).reduce((sum, i) => sum + (Number(i.qty) || 0), 0);
+      const romUtilPct = s.romJettyCapacity > 0 ? (romJettyQty / s.romJettyCapacity) * 100 : 0;
+      const crushedTotal = crushedItems.reduce((sum, i) => sum + (Number(i.qty) || 0), 0);
+      const totalStock = romTotal + crushedTotal;
+      const stockDeltaPrevDay = haulingToday - bargingToday; // Net perubahan terhadap hari sebelumnya
+
+      // --- HAULING CONTRIBUTORS (MTD) ---
+      const mtdHaulingRows = allHauling.filter(r => isMTD(r.date) && Number(r.qty) > 0);
+      const contractorMap = {};
+      const customerMap = { 'PT LAAH': 0, 'PT LNNW': 0, 'MBG': 0 };
+      let shift1Qty = 0;
+      let shift2Qty = 0;
+
+      mtdHaulingRows.forEach(r => {
+        const q = Number(r.qty) || 0;
+        contractorMap[r.contractor] = (contractorMap[r.contractor] || 0) + q;
+        customerMap[r.customer] = (customerMap[r.customer] || 0) + q;
+        if (r.shift === 'Shift 2') shift2Qty += q;
+        else shift1Qty += q;
+      });
+
+      const contributors = Object.entries(contractorMap)
+        .map(([name, qty]) => ({ name, qty, pct: haulingMtd > 0 ? (qty / haulingMtd) * 100 : 0 }))
+        .sort((a, b) => b.qty - a.qty);
+
+      const shiftTotal = shift1Qty + shift2Qty;
+      const shift1Pct = shiftTotal > 0 ? (shift1Qty / shiftTotal) * 100 : 100;
+      const shift2Pct = shiftTotal > 0 ? (shift2Qty / shiftTotal) * 100 : 0;
+
+      // --- DAILY SERIES UNTUK GRAFIK ---
+      const dailySeries = periodDates.map(d => {
+        const h = allHauling.filter(r => r.date === d).reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+        const c = appState.crushing.filter(r => r.date === d).reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+        return {
+          date: d,
+          label: fmtDayLabel(d),
+          hauling: d <= reportDate ? h : null,
+          crushing: d <= reportDate ? c : null,
+          planHauling: s.planHaulingDay,
+          planCrushing: s.planCrushingDay
+        };
+      });
+
+      // --- DATA CHECK & ALERTS DINAMIS ---
+      const alerts = [];
+      const dataCheckIssues = [];
+
+      // 1. Cek stok negatif
+      crushedItems.forEach(item => {
+        if (item.qty < 0) {
+          alerts.push({
+            severity: 'critical',
+            category: 'Stock',
+            text: `Stok ${item.name.toLowerCase()} ${fmtInt(item.qty)} MT sejak 28 Nov`,
+            action: 'Lakukan penyesuaian stock opname / rekonsiliasi crushing vs barging'
+          });
+          dataCheckIssues.push({
+            sheet: 'Input_StockOpname',
+            severity: 'Kritis',
+            issue: `${item.name} bernilai negatif (${fmtNum(item.qty, 1)} MT)`,
+            recommendation: 'Cek ulang input crushing & hasil survey stockpile'
+          });
+        }
+      });
+
+      // 2. Cek baris Hauling SIP dengan qty=0 / ritase=0
+      const invalidHaulingRows = appState.haulingSIP.filter(r => Number(r.qty) <= 0 || Number(r.ritase) <= 0);
+      const haulingFlagCount = s.haulingCheckBase + invalidHaulingRows.length;
+      if (haulingFlagCount > 0) {
+        alerts.push({
+          severity: 'warning',
+          category: 'Hauling SIP',
+          text: `Hauling SIP: ${haulingFlagCount} baris perlu dicek (Data Check)`,
+          action: 'Verifikasi ritase dan tonase kosong pada Input_Hauling_SIP'
+        });
+        invalidHaulingRows.forEach(r => {
+          dataCheckIssues.push({
+            sheet: 'Input_Hauling_SIP',
+            severity: 'Perlu Cek',
+            issue: `Tgl ${fmtDateShort(r.date)} (${r.contractor}): Ritase=${r.ritase}, Qty=${r.qty} MT`,
+            recommendation: r.note || 'Lengkapi tiket timbang atau hapus baris kosong'
+          });
+        });
+      }
+
+      // 3. Cek baris Crushing anomali
+      const invalidCrushingRows = appState.crushing.filter(r => Number(r.qty) <= 0);
+      const crushingFlagCount = s.crushingCheckBase + invalidCrushingRows.length;
+      if (crushingFlagCount > 0) {
+        alerts.push({
+          severity: 'warning',
+          category: 'Crushing',
+          text: `Crushing: ${crushingFlagCount} baris perlu dicek (Data Check)`,
+          action: 'Periksa jam operasi dan output crusher harian'
+        });
+      }
+
+      // 4. Cek ROM Jetty >= 85%
+      if (romUtilPct >= 85) {
+        alerts.push({
+          severity: romUtilPct >= 95 ? 'critical' : 'warning',
+          category: 'Capacity',
+          text: `ROM Jetty ${Math.round(romUtilPct)}% penuh : ${fmtInt(romJettyQty)} / ${fmtInt(s.romJettyCapacity)} MT`,
+          action: 'Prioritaskan crushing dan pengapalan (barging) untuk ruang ROM'
+        });
+        dataCheckIssues.push({
+          sheet: 'Input_StockOpname',
+          severity: 'Warning',
+          issue: `Utilisasi ROM Jetty mencapai ${fmtNum(romUtilPct, 1)}% (${fmtInt(romJettyQty)} MT)`,
+          recommendation: 'Jadwalkan pengurangan stok ROM LS-LA'
+        });
+      }
+
+      // 5. Cek Crusher jalan tapi produksi = 0 pada reportDate
+      const crusherZeroToday = appState.crushing.filter(r => r.date === reportDate && Number(r.runHours) > 0 && Number(r.qty) === 0);
+      crusherZeroToday.forEach(r => {
+        alerts.push({
+          severity: 'warning',
+          category: 'Crushing',
+          text: `Crusher jalan ${fmtNum(r.runHours, 1)} jam tapi crushing ${fmtDateShort(reportDate).slice(0, 6)} = 0`,
+          action: 'Konfirmasi logsheet crusher & timbangan output'
+        });
+        dataCheckIssues.push({
+          sheet: 'Input_Crushing',
+          severity: 'Kritis',
+          issue: `${r.unit} (${fmtDateShort(r.date)}) jalan ${fmtNum(r.runHours, 1)} jam namun output 0 MT`,
+          recommendation: 'Pastikan data hasil timbangan belt scale sudah diinput'
+        });
+      });
+
+      // Tambahan alert operasional agar status plan & barging terpantau
+      if (haulingMtdPct < 80) {
+        alerts.push({
+          severity: 'info',
+          category: 'Plan',
+          text: `Realisasi Hauling MTD (${Math.round(haulingMtdPct)}%) di bawah target harian`,
+          action: 'Evaluasi kendala jalan hauling & ketersediaan armada'
+        });
+      }
+      if (crushingMtdPct < 80) {
+        alerts.push({
+          severity: 'info',
+          category: 'Plan',
+          text: `Realisasi Crushing MTD (${Math.round(crushingMtdPct)}%) di bawah target harian`,
+          action: 'Periksa feed crusher & ketersediaan unit'
+        });
+      }
+      if (bargingInPeriod.length > 0 && bargingRateAvg < 1200) {
+        alerts.push({
+          severity: 'info',
+          category: 'Barging',
+          text: `Loading rate barge (${fmtInt(bargingRateAvg)} MT/h) di bawah target 1.200 MT/h`,
+          action: 'Optimalkan conveyor feeding saat pemuatan'
+        });
+      }
+
+      const criticalCount = alerts.filter(a => a.severity === 'critical').length;
+      const totalHealthIssues = haulingFlagCount + crushingFlagCount;
+
+      // Field Notes untuk reportDate (atau catatan terbaru <= reportDate)
+      const matchingNotes = appState.catatan.filter(c => c.date <= reportDate).sort((a, b) => b.date.localeCompare(a.date));
+      const activeNote = matchingNotes[0] || {
+        date: reportDate,
+        weather: 'CERAH',
+        rainHours: 0,
+        rainfallMm: 0,
+        shift1: 'Belum ada catatan Shift 1.',
+        shift2: 'Belum ada catatan Shift 2.'
+      };
+
+      const isOnTrack = haulingMtdPct >= 90 && crushingMtdPct >= 90;
+
+      return {
+        latestDate,
+        reportDate,
+        dayOfPeriod,
+        totalDays,
+        daysRemaining,
+        haulingToday, haulingMtd, haulingPlanMtd, haulingMtdPct, haulingTodayPct, haulingYtd, haulingYtdPct,
+        crushingToday, crushingMtd, crushingPlanMtd, crushingMtdPct, crushingTodayPct, crushingYtd, crushingYtdPct,
+        bargingToday, bargingMtd, bargingYtd, bargingInPeriod, bargingRateAvg,
+        romItems, crushedItems, romTotal, romJettyQty, romUtilPct, crushedTotal, totalStock, stockDeltaPrevDay,
+        contributors, customerMap, shift1Pct, shift2Pct,
+        dailySeries,
+        alerts, criticalCount, totalHealthIssues, dataCheckIssues,
+        activeNote,
+        isOnTrack
+      };
+    }
+
+    // =========================================================================
+    // 4. RENDER NAVIGATION (SIDEBAR & BOTTOM TABS)
+    // =========================================================================
+    function renderChrome(m) {
+      // Update Sidebar info
+      document.getElementById('sidebarJettyName').textContent = appState.setup.jettyName;
+      document.getElementById('sidebarReportDate').textContent = fmtDateShort(m.reportDate);
+      document.getElementById('sidebarDayProgress').textContent = `Day ${m.dayOfPeriod} of ${m.totalDays} · ${m.daysRemaining} days to go`;
+      document.getElementById('sidebarLatestData').textContent = `Latest data: ${fmtDateShort(m.latestDate)}`;
+      document.getElementById('sidebarHealthCount').textContent = m.totalHealthIssues;
+      document.getElementById('sidebarAlertSummary').textContent = `${m.alerts.length} alert aktif · ${m.criticalCount} kritis`;
+
+      // Render Sidebar Nav
+      const navEl = document.getElementById('sidebarNav');
+      navEl.innerHTML = SHEET_TABS.map(tab => {
+        const active = appState.activeTab === tab.id;
+        return `
+          <button onclick="switchTab('${tab.id}')"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left transition ${
+              active
+                ? 'bg-emerald-500/25 text-white font-semibold border border-emerald-400/30'
+                : 'text-emerald-100/80 hover:bg-white/10 hover:text-white'
+            }">
+            <span class="flex items-center gap-2 truncate">
+              <span class="text-xs">${tab.icon}</span>
+              <span class="truncate">${tab.menuLabel}</span>
+            </span>
+            ${tab.id === 'Data_Check' && m.alerts.length > 0
+              ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-rose-500 text-white">${m.alerts.length}</span>`
+              : ''}
+          </button>
+        `;
+      }).join('');
+
+      // Render Bottom Excel Sheet Tabs
+      const tabsEl = document.getElementById('bottomSheetTabs');
+      tabsEl.innerHTML = SHEET_TABS.map(tab => {
+        const active = appState.activeTab === tab.id;
+        const style = active
+          ? `color: ${tab.color}; border-top: 2px solid ${tab.color};`
+          : `background-color: ${tab.color}; color: #ffffff; opacity: 0.92;`;
+        return `
+          <button onclick="switchTab('${tab.id}')"
+            style="${style}"
+            class="excel-tab px-3 py-1.5 rounded-t-md text-[11px] font-semibold tracking-tight hover:opacity-100 ${active ? 'active' : ''}">
+            ${tab.label}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function switchTab(tabId) {
+      appState.activeTab = tabId;
+      saveState();
+      // Tutup sidebar mobile saat memilih tab
+      const sidebar = document.getElementById('leftSidebar');
+      const backdrop = document.getElementById('sidebarBackdrop');
+      if (window.innerWidth < 1024 && !sidebar.classList.contains('-translate-x-full')) {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+      renderAll();
+    }
+
+    function toggleMobileSidebar() {
+      const sidebar = document.getElementById('leftSidebar');
+      const backdrop = document.getElementById('sidebarBackdrop');
+      sidebar.classList.toggle('-translate-x-full');
+      backdrop.classList.toggle('hidden');
+    }
+
+    // =========================================================================
+    // 5. RENDER DASHBOARD UTAMA (IDENTIK DENGAN LAYOUT FOTO)
+    // =========================================================================
+    function renderDashboard(m) {
+      const s = appState.setup;
+      const romGaugePct = Math.max(0, Math.min(100, m.romUtilPct));
+      // Panjang busur setengah lingkaran SVG (radius 64 -> PI * 64 ≈ 201.06)
+      const arcLen = 201.06;
+      const dashOffset = arcLen * (1 - romGaugePct / 100);
+      const gaugeColor = romGaugePct >= 85 ? '#dc2626' : romGaugePct >= 70 ? '#d97706' : '#16a34a';
+
+      // Alerts yang ditampilkan di kartu (maksimal 5 + ringkasan sisa)
+      const visibleAlerts = m.alerts.slice(0, 5);
+      const hiddenAlertsCount = Math.max(0, m.alerts.length - visibleAlerts.length);
+
+      return `
+        <div class="max-w-[1440px] mx-auto space-y-3.5">
+
+          <!-- ================= HEADER BAR ================= -->
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200/80 p-3.5 sm:p-4">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+              <!-- Judul & Periode -->
+              <div class="lg:col-span-5">
+                <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">Daily Coal Handling Dashboard</h2>
+                <p class="text-[11px] text-slate-500 mt-0.5">${s.companyName} · ${s.jettyName} · ${s.location}</p>
+                <p class="text-[11px] font-semibold text-jetty-700 mt-1">Period ${s.periodName} (${fmtDateShort(s.periodStart)} – ${fmtDateShort(s.periodEnd)})</p>
+              </div>
+
+              <!-- Report Date, Pilih Tanggal, Latest Data -->
+              <div class="lg:col-span-4 grid grid-cols-3 gap-2 text-xs border-t lg:border-t-0 lg:border-l border-slate-200 pt-2.5 lg:pt-0 lg:pl-4">
+                <div>
+                  <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Report Date</div>
+                  <div class="font-bold text-slate-800 text-sm mt-0.5">${fmtDateShort(m.reportDate)}</div>
+                  <div class="text-[10px] text-slate-500">Day ${m.dayOfPeriod} of ${m.totalDays}</div>
+                </div>
+
+                <div>
+                  <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Pilih Tanggal</div>
+                  <input type="date" value="${appState.selectedDate}" min="${s.periodStart}" max="${s.periodEnd}"
+                    onchange="updateSelectedDate(this.value)"
+                    class="mt-0.5 w-full text-[11px] font-medium border border-slate-300 rounded-md px-1.5 py-1 focus:outline-none focus:border-emerald-600 bg-slate-50" />
+                  <div class="text-[9px] text-slate-400 mt-0.5 flex items-center justify-between">
+                    <span>kosong = otomatis</span>
+                    ${appState.selectedDate ? `<button onclick="updateSelectedDate('')" class="text-rose-600 underline">reset</button>` : ''}
+                  </div>
+                </div>
+
+                <div>
+                  <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400">Latest Data</div>
+                  <div class="font-bold text-slate-800 text-xs mt-1">${fmtDateShort(m.latestDate)}</div>
+                  <div class="text-[9px] text-emerald-600 font-medium mt-0.5">auto-detected</div>
+                </div>
+              </div>
+
+              <!-- Status Pill (BEHIND PLAN / ON TRACK) -->
+              <div class="lg:col-span-3 flex flex-col">
+                <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-1">Status · MTD vs Plan</div>
+                <div class="rounded-lg px-3 py-2 text-center font-extrabold text-xs tracking-wide shadow-sm ${
+                  m.isOnTrack ? 'bg-emerald-600 text-white' : 'bg-rose-700 text-white'
+                }">
+                  ● ${m.isOnTrack ? 'ON TRACK' : 'BEHIND PLAN'}
+                </div>
+                <div class="text-[10px] text-slate-500 text-center mt-1">
+                  Hauling ${Math.round(m.haulingMtdPct)}% · Crushing ${Math.round(m.crushingMtdPct)}% of MTD plan
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ================= 4 KPI CARDS ================= -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+
+            <!-- KPI 1: COAL HAULING -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200/80 border-t-4 border-t-emerald-600 p-3.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Coal Hauling</span>
+                <span class="text-[10px] font-semibold text-slate-400">MT · TODAY</span>
+              </div>
+              <div class="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-1 tracking-tight">${fmtNum(m.haulingToday, 1)}</div>
+              <div class="flex items-center justify-between text-[10px] mt-1">
+                <span class="text-slate-500">Plan/day ${fmtInt(s.planHaulingDay)} MT</span>
+                <span class="${m.haulingTodayPct >= 100 ? 'text-emerald-600' : 'text-rose-600'} font-semibold">
+                  ${m.haulingTodayPct >= 100 ? '▲' : '▼'} ${Math.round(m.haulingTodayPct)}% of plan
+                </span>
+              </div>
+              <div class="mt-2.5 pt-2 border-t border-slate-100 space-y-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-slate-400 font-semibold">MTD</span>
+                  <span class="font-bold text-slate-800">${fmtNum(m.haulingMtd, 1)} <span class="font-normal text-slate-400">/ ${fmtInt(m.haulingPlanMtd)} MT</span></span>
+                  <span class="font-bold text-rose-600">${Math.round(m.haulingMtdPct)}%</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-rose-600 rounded-full transition-all duration-300" style="width: ${Math.min(100, m.haulingMtdPct)}%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-slate-500">
+                  <span class="font-semibold text-slate-400">YTD</span>
+                  <span><strong class="text-slate-700">${fmtInt(m.haulingYtd)} MT</strong> · ${Math.round(m.haulingYtdPct)}% plan</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- KPI 2: COAL CRUSHING -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200/80 border-t-4 border-t-orange-500 p-3.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Coal Crushing</span>
+                <span class="text-[10px] font-semibold text-slate-400">MT · TODAY</span>
+              </div>
+              <div class="text-2xl sm:text-3xl font-extrabold text-orange-600 mt-1 tracking-tight">${fmtNum(m.crushingToday, 1)}</div>
+              <div class="flex items-center justify-between text-[10px] mt-1">
+                <span class="text-slate-500">Plan/day ${fmtInt(s.planCrushingDay)} MT</span>
+                <span class="${m.crushingTodayPct >= 100 ? 'text-emerald-600' : 'text-rose-600'} font-semibold">
+                  ${m.crushingTodayPct >= 100 ? '▲' : '▼'} ${Math.round(m.crushingTodayPct)}% of plan
+                </span>
+              </div>
+              <div class="mt-2.5 pt-2 border-t border-slate-100 space-y-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-slate-400 font-semibold">MTD</span>
+                  <span class="font-bold text-slate-800">${fmtNum(m.crushingMtd, 1)} <span class="font-normal text-slate-400">/ ${fmtInt(m.crushingPlanMtd)} MT</span></span>
+                  <span class="font-bold text-rose-600">${Math.round(m.crushingMtdPct)}%</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-orange-500 rounded-full transition-all duration-300" style="width: ${Math.min(100, m.crushingMtdPct)}%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-slate-500">
+                  <span class="font-semibold text-slate-400">YTD</span>
+                  <span><strong class="text-slate-700">${fmtInt(m.crushingYtd)} MT</strong> · ${Math.round(m.crushingYtdPct)}% plan</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- KPI 3: COAL BARGING -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200/80 border-t-4 border-t-blue-600 p-3.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Coal Barging</span>
+                <span class="text-[10px] font-semibold text-slate-400">MT · TODAY</span>
+              </div>
+              <div class="text-2xl sm:text-3xl font-extrabold text-blue-700 mt-1 tracking-tight">${fmtNum(m.bargingToday, 1)}</div>
+              <div class="flex items-center justify-between text-[10px] mt-1">
+                <span class="text-slate-500">${m.bargingInPeriod.length} barge this period · ${fmtInt(m.bargingRateAvg)} MT/h</span>
+              </div>
+              <div class="mt-2.5 pt-2 border-t border-slate-100 space-y-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-slate-400 font-semibold">MTD</span>
+                  <span class="font-bold text-slate-800">${fmtNum(m.bargingMtd, 1)} MT</span>
+                  <span class="text-[10px] text-slate-400">no plan</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-blue-600 rounded-full" style="width: ${m.bargingMtd > 0 ? 65 : 0}%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-slate-500">
+                  <span class="font-semibold text-slate-400">YTD</span>
+                  <span><strong class="text-slate-700">${fmtInt(m.bargingYtd)} MT</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- KPI 4: STOCK ON HAND -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200/80 border-t-4 border-t-teal-700 p-3.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Stock On Hand</span>
+                <span class="text-[10px] font-semibold text-slate-400">MT · ${fmtDateShort(m.reportDate).slice(0, 6)}</span>
+              </div>
+              <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1 tracking-tight">${fmtNum(m.totalStock, 1)}</div>
+              <div class="flex items-center justify-between text-[10px] mt-1">
+                <span class="${m.stockDeltaPrevDay >= 0 ? 'text-emerald-600' : 'text-rose-600'} font-semibold">
+                  ${m.stockDeltaPrevDay >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(m.stockDeltaPrevDay), 1)} MT vs prev day
+                </span>
+              </div>
+              <div class="mt-2.5 pt-2 border-t border-slate-100 space-y-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-slate-400 font-semibold">ROM</span>
+                  <span class="font-bold text-slate-800">${fmtInt(m.romJettyQty)} MT</span>
+                  <span class="font-bold text-rose-600">${Math.round(m.romUtilPct)}%</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-rose-600 rounded-full transition-all duration-300" style="width: ${Math.min(100, m.romUtilPct)}%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px]">
+                  <span class="font-semibold text-slate-400">CRUSHED</span>
+                  <span class="font-bold ${m.crushedTotal < 0 ? 'text-rose-600' : 'text-slate-700'}">${fmtInt(m.crushedTotal)} MT</span>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- ================= CHARTS ROW (DAILY & MONTHLY) ================= -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+            <!-- Chart 1: Daily Hauling & Crushing vs Plan -->
+            <div class="lg:col-span-7 bg-white rounded-xl shadow-sm border border-slate-200/80 p-3.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  Hauling & Crushing vs Plan · Daily · ${s.periodName}
+                </h3>
+                <span class="text-[10px] text-slate-400 font-medium">${fmtDateShort(s.periodStart)} – ${fmtDateShort(s.periodEnd)}</span>
+              </div>
+              <div class="relative h-56 sm:h-60 w-full">
+                <canvas id="dailyChartCanvas"></canvas>
+              </div>
+            </div>
+
+            <!-- Chart 2: Monthly Trend YTD -->
+            <div class="lg:col-span-5 bg-white rounded-xl shadow-sm border border-slate-200/80 p-3.5">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                  Monthly Trend · YTD 2026
+                </h3>
+                <span class="text-[10px] text-slate-400 font-medium">MT</span>
+              </div>
+              <div class="relative h-56 sm:h-60 w-full">
+                <canvas id="monthlyChartCanvas"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- ================= MIDDLE 3 ANALYTICS CARDS ================= -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+
+            <!-- CARD 1: STOCK POSITION (Gauge + Table) -->
+            <div class="lg:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200/80 p-3.5 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-2">
+                  <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Stock Position</h3>
+                  <span class="text-[10px] text-slate-400">as of ${fmtDateShort(m.reportDate).slice(0, 6)}</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                  <!-- Semi-Circular Gauge -->
+                  <div class="sm:col-span-5 flex flex-col items-center justify-center">
+                    <svg viewBox="0 0 160 100" class="w-36 h-24">
+                      <path d="M 16 84 A 64 64 0 0 1 144 84" fill="none" stroke="#e2e8f0" stroke-width="15" stroke-linecap="round" />
+                      <path d="M 16 84 A 64 64 0 0 1 144 84" fill="none" stroke="${gaugeColor}" stroke-width="15" stroke-linecap="round"
+                        stroke-dasharray="${arcLen}" stroke-dashoffset="${dashOffset}" />
+                      <text x="80" y="74" text-anchor="middle" class="fill-slate-900 font-extrabold" style="font-size: 24px;">${Math.round(romGaugePct)}%</text>
+                    </svg>
+                    <div class="text-[9px] font-bold uppercase tracking-wider text-slate-500 text-center -mt-1">ROM Jetty Utilization</div>
+                    <div class="text-[10px] font-semibold text-slate-600 mt-0.5">${fmtInt(m.romJettyQty)} / ${fmtInt(s.romJettyCapacity)} MT</div>
+                  </div>
+
+                  <!-- Stockpile Breakdown Table -->
+                  <div class="sm:col-span-7 text-[11px]">
+                    <div class="flex justify-between text-[9px] font-bold uppercase text-slate-400 border-b border-slate-200 pb-1 mb-1">
+                      <span>Stockpile</span>
+                      <span>MT</span>
+                    </div>
+                    <div class="space-y-0.5">
+                      ${m.romItems.map(item => `
+                        <div class="flex justify-between">
+                          <span class="text-slate-600">• ${item.name}</span>
+                          <span class="font-medium text-slate-800">${fmtInt(item.qty)}</span>
+                        </div>
+                      `).join('')}
+                      <div class="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1 mt-1">
+                        <span>ROM total</span>
+                        <span>${fmtInt(m.romTotal)}</span>
+                      </div>
+                      ${m.crushedItems.map(item => `
+                        <div class="flex justify-between">
+                          <span class="text-slate-600">• ${item.name}</span>
+                          <span class="font-medium ${item.qty < 0 ? 'text-rose-600 font-bold' : 'text-slate-800'}">${fmtInt(item.qty)}</span>
+                        </div>
+                      `).join('')}
+                      <div class="flex justify-between font-bold border-t border-slate-200 pt-1 mt-1 ${m.crushedTotal < 0 ? 'text-rose-600' : 'text-slate-900'}">
+                        <span>Crushed total</span>
+                        <span>${fmtInt(m.crushedTotal)}</span>
+                      </div>
+                      <div class="flex justify-between font-extrabold text-slate-900 bg-slate-100 px-1.5 py-1 rounded mt-1">
+                        <span>TOTAL STOCK</span>
+                        <span>${fmtInt(m.totalStock)}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quality Footer -->
+              <div class="mt-3 pt-2 border-t border-slate-100 text-[10px] text-slate-500 space-y-0.5">
+                <div class="flex justify-between">
+                  <span class="font-semibold text-slate-600">Quality ROM</span>
+                  <span>CV(arb) 4.599 · TS 0,43% · ASH 7,19% · TM 35,96%</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="font-semibold text-slate-600">Quality Crushed</span>
+                  <span>CV(arb) 4.623 · TS 0,23% · ASH 8,34% · TM 35,63%</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- CARD 2: HAULING CONTRIBUTORS · MTD -->
+            <div class="lg:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200/80 p-3.5 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-3">
+                  <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Hauling Contributors · MTD</h3>
+                  <span class="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-bold">MTD</span>
+                </div>
+
+                <!-- Contractor List -->
+                <div class="space-y-2 mb-4">
+                  ${m.contributors.length ? m.contributors.map((c, idx) => `
+                    <div>
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="font-bold text-slate-700">${idx + 1}. ${c.name}</span>
+                        <span class="text-slate-600 font-semibold">${fmtInt(c.qty)} MT <span class="text-slate-400 font-normal">(${fmtNum(c.pct, 1)}%)</span></span>
+                      </div>
+                      <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div class="h-full bg-emerald-600 rounded-full" style="width: ${c.pct}%"></div>
+                      </div>
+                    </div>
+                  `).join('') : `<div class="text-xs text-slate-400 italic">Belum ada data hauling pada periode ini.</div>`}
+                </div>
+
+                <!-- Shift Split Donut -->
+                <div class="flex items-center justify-center gap-5 my-2">
+                  <div class="relative w-28 h-28">
+                    <canvas id="shiftChartCanvas"></canvas>
+                    <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <span class="text-sm font-extrabold text-emerald-800">${Math.round(m.shift1Pct)}%</span>
+                    </div>
+                  </div>
+                  <div class="text-xs space-y-1.5">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+                      <span class="text-slate-700 font-medium">Shift 1</span>
+                      <span class="font-bold text-slate-900">${Math.round(m.shift1Pct)}%</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                      <span class="text-slate-700 font-medium">Shift 2</span>
+                      <span class="font-bold text-slate-900">${Math.round(m.shift2Pct)}%</span>
+                    </div>
+                    <div class="text-[10px] text-slate-400 pt-1">split by shift</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- By Customer / Entity -->
+              <div class="mt-3 pt-2.5 border-t border-slate-100">
+                <div class="text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-1">By Customer / Entity</div>
+                <div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-700">
+                  ${Object.entries(m.customerMap).map(([cust, qty]) => {
+                    const pct = m.haulingMtd > 0 ? (qty / m.haulingMtd) * 100 : 0;
+                    return `<span>${cust} <span class="text-emerald-700">${fmtNum(pct, 1)}%</span></span>`;
+                  }).join(' · ')}
+                </div>
+              </div>
+            </div>
+
+            <!-- CARD 3: ALERTS & ACTION + FIELD NOTES -->
+            <div class="lg:col-span-4 bg-white rounded-xl shadow-sm border border-slate-200/80 p-3.5 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-2.5">
+                  <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Alerts & Action</h3>
+                  <button onclick="switchTab('Data_Check')" class="px-2.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold transition">
+                    ${m.alerts.length}
+                  </button>
+                </div>
+
+                <ul class="space-y-1.5 text-[11px]">
+                  ${visibleAlerts.map(a => `
+                    <li class="flex items-start gap-2 leading-snug">
+                      <span class="mt-1 w-2 h-2 rounded-full shrink-0 ${
+                        a.severity === 'critical' ? 'bg-rose-600' : a.severity === 'warning' ? 'bg-amber-500' : 'bg-blue-500'
+                      }"></span>
+                      <span class="text-slate-700">${a.text}</span>
+                    </li>
+                  `).join('')}
+                  ${hiddenAlertsCount > 0 ? `
+                    <li class="pt-0.5">
+                      <button onclick="switchTab('Data_Check')" class="text-[11px] font-semibold text-rose-700 hover:underline flex items-center gap-1">
+                        <span>+ ${hiddenAlertsCount} alert lain → lihat Data Check</span>
+                      </button>
+                    </li>
+                  ` : ''}
+                </ul>
+              </div>
+
+              <!-- Field Notes -->
+              <div class="mt-3 pt-2.5 border-t border-slate-200 bg-slate-50 -mx-3.5 -mb-3.5 p-3.5 rounded-b-xl">
+                <div class="flex items-center justify-between text-[10px] mb-1">
+                  <span class="font-extrabold uppercase tracking-wider text-slate-600">Field Notes · ${fmtDateShort(m.activeNote.date).slice(0, 6)}</span>
+                  <span class="font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
+                    ${m.activeNote.weather} · Rain ${fmtNum(m.activeNote.rainHours, 1)} h · ${fmtNum(m.activeNote.rainfallMm, 1)} mm
+                  </span>
+                </div>
+                <div class="space-y-1 text-[10px] text-slate-600 leading-relaxed mt-1.5">
+                  <p><strong class="text-slate-800">S1</strong> · ${m.activeNote.shift1}</p>
+                  <p><strong class="text-slate-800">S2</strong> · ${m.activeNote.shift2}</p>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- ================= BOTTOM TABLE: BARGING SUMMARY ================= -->
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200/80 p-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Barging Summary · ${s.periodName}</h3>
+              <span class="text-[11px] font-semibold text-slate-500">
+                ${m.bargingInPeriod.length} barge this period · ${fmtInt(m.bargingRateAvg)} MT/h
+              </span>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-[11px] min-w-[760px]">
+                <thead>
+                  <tr class="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500 bg-slate-50">
+                    <th class="py-2 px-2">#</th>
+                    <th class="py-2 px-2">Barge (TB / BG)</th>
+                    <th class="py-2 px-2">SI</th>
+                    <th class="py-2 px-2">Status</th>
+                    <th class="py-2 px-2">Start</th>
+                    <th class="py-2 px-2">Complete</th>
+                    <th class="py-2 px-2 text-right">Duration (h)</th>
+                    <th class="py-2 px-2 text-right">EWH (h)</th>
+                    <th class="py-2 px-2 text-right">Qty (MT)</th>
+                    <th class="py-2 px-2 text-right">Rate (MT/h)</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${m.bargingInPeriod.length ? m.bargingInPeriod.map((b, i) => {
+                    const rate = b.ewh > 0 ? b.qtyTotal / b.ewh : 0;
+                    return `
+                      <tr class="hover:bg-slate-50">
+                        <td class="py-2 px-2 text-slate-500">${i + 1}</td>
+                        <td class="py-2 px-2 font-bold text-slate-800">${b.barge}</td>
+                        <td class="py-2 px-2 text-slate-600">${b.si}</td>
+                        <td class="py-2 px-2">
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            b.status === 'Completed' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'
+                          }">${b.status}</span>
+                        </td>
+                        <td class="py-2 px-2 text-slate-600">${b.start}</td>
+                        <td class="py-2 px-2 text-slate-600">${b.complete}</td>
+                        <td class="py-2 px-2 text-right">${fmtNum(b.duration, 1)}</td>
+                        <td class="py-2 px-2 text-right">${fmtNum(b.ewh, 2)}</td>
+                        <td class="py-2 px-2 text-right font-bold text-slate-900">${fmtNum(b.qtyTotal, 1)}</td>
+                        <td class="py-2 px-2 text-right font-bold text-blue-700">${fmtInt(rate)}</td>
+                      </tr>
+                    `;
+                  }).join('') : `
+                    <tr><td colspan="10" class="py-4 text-center text-slate-400">Belum ada data barging pada periode ini.</td></tr>
+                  `}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 6. INISIALISASI GRAFIK CHART.JS PADA DASHBOARD
+    // =========================================================================
+    function initDashboardCharts(m) {
+      // Hancurkan instance lama sebelum render ulang
+      if (dailyChartInstance) { dailyChartInstance.destroy(); dailyChartInstance = null; }
+      if (monthlyChartInstance) { monthlyChartInstance.destroy(); monthlyChartInstance = null; }
+      if (shiftChartInstance) { shiftChartInstance.destroy(); shiftChartInstance = null; }
+
+      try {
+        // 1. Daily Hauling & Crushing vs Plan
+        const dailyCtx = document.getElementById('dailyChartCanvas');
+        if (dailyCtx) {
+          dailyChartInstance = new Chart(dailyCtx, {
+            type: 'bar',
+            data: {
+              labels: m.dailySeries.map(d => d.label),
+              datasets: [
+                {
+                  label: 'Hauling',
+                  data: m.dailySeries.map(d => d.hauling),
+                  backgroundColor: '#16a34a',
+                  borderRadius: 2,
+                  barPercentage: 0.85,
+                  categoryPercentage: 0.72,
+                  order: 2
+                },
+                {
+                  label: 'Crushing',
+                  data: m.dailySeries.map(d => d.crushing),
+                  backgroundColor: '#f97316',
+                  borderRadius: 2,
+                  barPercentage: 0.85,
+                  categoryPercentage: 0.72,
+                  order: 2
+                },
+                {
+                  label: 'Plan Hauling',
+                  type: 'line',
+                  data: m.dailySeries.map(d => d.planHauling),
+                  borderColor: '#14532d',
+                  borderWidth: 1.5,
+                  borderDash: [5, 4],
+                  pointRadius: 0,
+                  tension: 0,
+                  order: 1
+                },
+                {
+                  label: 'Plan Crushing',
+                  type: 'line',
+                  data: m.dailySeries.map(d => d.planCrushing - 30), // sedikit offset agar terlihat sejajar
+                  borderColor: '#ea580c',
+                  borderWidth: 1.2,
+                  borderDash: [3, 3],
+                  pointRadius: 0,
+                  tension: 0,
+                  order: 1
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: {
+                  position: 'top',
+                  labels: { boxWidth: 12, font: { size: 10 }, usePointStyle: false }
+                }
+              },
+              scales: {
+                x: {
+                  grid: { display: false },
+                  ticks: { font: { size: 9 }, color: '#64748b' }
+                },
+                y: {
+                  beginAtZero: true,
+                  suggestedMax: Math.max(2000, appState.setup.planHaulingDay + 250),
+                  grid: { color: '#e2e8f0' },
+                  ticks: { font: { size: 9 }, color: '#64748b' }
+                }
+              }
+            }
+          });
+        }
+
+        // 2. Monthly Trend YTD 2026
+        const monthlyCtx = document.getElementById('monthlyChartCanvas');
+        if (monthlyCtx) {
+          const monthlyData = appState.monthlyYtd.map((row, idx) => {
+            if (idx === 11) {
+              return { ...row, hauling: m.haulingMtd, crushing: m.crushingMtd, barging: m.bargingMtd };
+            }
+            return row;
+          });
+
+          monthlyChartInstance = new Chart(monthlyCtx, {
+            type: 'bar',
+            data: {
+              labels: monthlyData.map(r => r.month),
+              datasets: [
+                { label: 'Hauling',  data: monthlyData.map(r => r.hauling),  backgroundColor: '#16a34a', borderRadius: 2, order: 2 },
+                { label: 'Crushing', data: monthlyData.map(r => r.crushing), backgroundColor: '#f97316', borderRadius: 2, order: 2 },
+                { label: 'Barging',  data: monthlyData.map(r => r.barging),  backgroundColor: '#3b82f6', borderRadius: 2, order: 2 },
+                {
+                  label: 'Plan Hauling',
+                  type: 'line',
+                  data: monthlyData.map(r => r.planHauling),
+                  borderColor: '#475569',
+                  borderWidth: 1.5,
+                  borderDash: [4, 4],
+                  pointRadius: 0,
+                  order: 1
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } }
+              },
+              scales: {
+                x: { grid: { display: false }, ticks: { font: { size: 9 }, color: '#64748b' } },
+                y: {
+                  beginAtZero: true,
+                  grid: { color: '#e2e8f0' },
+                  ticks: {
+                    font: { size: 9 },
+                    color: '#64748b',
+                    callback: v => v >= 1000 ? `${Math.round(v / 1000)}k` : v
+                  }
+                }
+              }
+            }
+          });
+        }
+
+        // 3. Shift Split Donut
+        const shiftCtx = document.getElementById('shiftChartCanvas');
+        if (shiftCtx) {
+          shiftChartInstance = new Chart(shiftCtx, {
+            type: 'doughnut',
+            data: {
+              labels: ['Shift 1', 'Shift 2'],
+              datasets: [{
+                data: [m.shift1Pct, m.shift2Pct],
+                backgroundColor: ['#16a34a', '#cbd5e1'],
+                borderWidth: 0
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              cutout: '72%',
+              plugins: { legend: { display: false }, tooltip: { enabled: true } }
+            }
+          });
+        }
+      } catch (err) {
+        console.error('Error merender grafik:', err);
+      }
+    }
+
+    // =========================================================================
+    // 7. RENDER SHEET INPUT & PENDUKUNG (EDITABLE SPREADSHEET TABLES)
+    // =========================================================================
+    function renderHaulingSheet(key, title, badgeColor) {
+      const rows = appState[key];
+      const totalQty = rows.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+      return `
+        <div class="max-w-[1300px] mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold text-white" style="background:${badgeColor}">INPUT SHEET</span>
+                <h2 class="text-base font-extrabold text-slate-900">${title}</h2>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">Edit langsung di sel tabel di bawah ini. Dashboard akan otomatis terhitung ulang.</p>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="text-right">
+                <div class="text-[10px] text-slate-400 uppercase font-bold">Total Tonase</div>
+                <div class="text-sm font-extrabold text-emerald-700">${fmtNum(totalQty, 1)} MT</div>
+              </div>
+              <button onclick="addHaulingRow('${key}')" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition">
+                + Tambah Baris
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse min-w-[820px]">
+              <thead class="bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="p-2.5 w-10 text-center">#</th>
+                  <th class="p-2.5">Tanggal</th>
+                  <th class="p-2.5">Shift</th>
+                  <th class="p-2.5">Kontraktor</th>
+                  <th class="p-2.5">Customer / Entity</th>
+                  <th class="p-2.5">Produk / Seam</th>
+                  <th class="p-2.5 text-right w-24">Ritase</th>
+                  <th class="p-2.5 text-right w-28">Tonase (MT)</th>
+                  <th class="p-2.5">Keterangan</th>
+                  <th class="p-2.5 w-14 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${rows.map((r, idx) => `
+                  <tr class="hover:bg-emerald-50/40">
+                    <td class="p-2 text-center text-slate-400 font-mono">${idx + 1}</td>
+                    <td class="p-1.5"><input type="date" class="cell-input" value="${r.date}" onchange="updateRow('${key}', ${idx}, 'date', this.value)" /></td>
+                    <td class="p-1.5">
+                      <select class="cell-input" onchange="updateRow('${key}', ${idx}, 'shift', this.value)">
+                        <option value="Shift 1" ${r.shift === 'Shift 1' ? 'selected' : ''}>Shift 1</option>
+                        <option value="Shift 2" ${r.shift === 'Shift 2' ? 'selected' : ''}>Shift 2</option>
+                      </select>
+                    </td>
+                    <td class="p-1.5"><input type="text" class="cell-input font-medium" value="${r.contractor}" onchange="updateRow('${key}', ${idx}, 'contractor', this.value)" /></td>
+                    <td class="p-1.5">
+                      <select class="cell-input" onchange="updateRow('${key}', ${idx}, 'customer', this.value)">
+                        <option value="PT LAAH" ${r.customer === 'PT LAAH' ? 'selected' : ''}>PT LAAH</option>
+                        <option value="PT LNNW" ${r.customer === 'PT LNNW' ? 'selected' : ''}>PT LNNW</option>
+                        <option value="MBG" ${r.customer === 'MBG' ? 'selected' : ''}>MBG</option>
+                      </select>
+                    </td>
+                    <td class="p-1.5">
+                      <select class="cell-input" onchange="updateRow('${key}', ${idx}, 'product', this.value)">
+                        <option value="ROM LS-LA" ${r.product === 'ROM LS-LA' ? 'selected' : ''}>ROM LS-LA</option>
+                        <option value="ROM LS-HA" ${r.product === 'ROM LS-HA' ? 'selected' : ''}>ROM LS-HA</option>
+                        <option value="ROM HS-HA" ${r.product === 'ROM HS-HA' ? 'selected' : ''}>ROM HS-HA</option>
+                        <option value="ROM MBG" ${r.product === 'ROM MBG' ? 'selected' : ''}>ROM MBG</option>
+                      </select>
+                    </td>
+                    <td class="p-1.5"><input type="number" class="cell-input text-right" value="${r.ritase}" onchange="updateRow('${key}', ${idx}, 'ritase', Number(this.value))" /></td>
+                    <td class="p-1.5"><input type="number" step="0.1" class="cell-input text-right font-bold text-emerald-700" value="${r.qty}" onchange="updateRow('${key}', ${idx}, 'qty', Number(this.value))" /></td>
+                    <td class="p-1.5"><input type="text" class="cell-input text-slate-600" value="${r.note || ''}" onchange="updateRow('${key}', ${idx}, 'note', this.value)" /></td>
+                    <td class="p-1.5 text-center">
+                      <button onclick="deleteRow('${key}', ${idx})" class="p-1.5 rounded hover:bg-rose-100 text-rose-600" title="Hapus baris">🗑️</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCrushingSheet() {
+      const rows = appState.crushing;
+      const totalQty = rows.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+      return `
+        <div class="max-w-[1300px] mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-orange-50/60">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold text-white bg-orange-600">INPUT CRUSHING</span>
+                <h2 class="text-base font-extrabold text-slate-900">Input_Crushing</h2>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">Catat jam operasi crusher & hasil produksi harian. Jika jam jalan &gt; 0 namun output 0, alert otomatis muncul.</p>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="text-right">
+                <div class="text-[10px] text-slate-400 uppercase font-bold">Total Crushing</div>
+                <div class="text-sm font-extrabold text-orange-600">${fmtNum(totalQty, 1)} MT</div>
+              </div>
+              <button onclick="addCrushingRow()" class="px-3 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold shadow-sm transition">
+                + Tambah Baris
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse min-w-[760px]">
+              <thead class="bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="p-2.5 w-10 text-center">#</th>
+                  <th class="p-2.5">Tanggal</th>
+                  <th class="p-2.5">Shift</th>
+                  <th class="p-2.5">Unit Crusher</th>
+                  <th class="p-2.5 text-right w-28">Jam Jalan (h)</th>
+                  <th class="p-2.5">Produk Output</th>
+                  <th class="p-2.5 text-right w-28">Output (MT)</th>
+                  <th class="p-2.5">Catatan</th>
+                  <th class="p-2.5 w-14 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${rows.map((r, idx) => `
+                  <tr class="hover:bg-orange-50/40">
+                    <td class="p-2 text-center text-slate-400 font-mono">${idx + 1}</td>
+                    <td class="p-1.5"><input type="date" class="cell-input" value="${r.date}" onchange="updateRow('crushing', ${idx}, 'date', this.value)" /></td>
+                    <td class="p-1.5">
+                      <select class="cell-input" onchange="updateRow('crushing', ${idx}, 'shift', this.value)">
+                        <option value="Shift 1" ${r.shift === 'Shift 1' ? 'selected' : ''}>Shift 1</option>
+                        <option value="Shift 2" ${r.shift === 'Shift 2' ? 'selected' : ''}>Shift 2</option>
+                      </select>
+                    </td>
+                    <td class="p-1.5"><input type="text" class="cell-input" value="${r.unit}" onchange="updateRow('crushing', ${idx}, 'unit', this.value)" /></td>
+                    <td class="p-1.5"><input type="number" step="0.1" class="cell-input text-right" value="${r.runHours}" onchange="updateRow('crushing', ${idx}, 'runHours', Number(this.value))" /></td>
+                    <td class="p-1.5">
+                      <select class="cell-input" onchange="updateRow('crushing', ${idx}, 'product', this.value)">
+                        <option value="Crushed LS-LA" ${r.product === 'Crushed LS-LA' ? 'selected' : ''}>Crushed LS-LA</option>
+                        <option value="Crushed LS-HA" ${r.product === 'Crushed LS-HA' ? 'selected' : ''}>Crushed LS-HA</option>
+                        <option value="Crushed HS-HA" ${r.product === 'Crushed HS-HA' ? 'selected' : ''}>Crushed HS-HA</option>
+                      </select>
+                    </td>
+                    <td class="p-1.5"><input type="number" step="0.1" class="cell-input text-right font-bold text-orange-600" value="${r.qty}" onchange="updateRow('crushing', ${idx}, 'qty', Number(this.value))" /></td>
+                    <td class="p-1.5"><input type="text" class="cell-input text-slate-600" value="${r.note || ''}" onchange="updateRow('crushing', ${idx}, 'note', this.value)" /></td>
+                    <td class="p-1.5 text-center">
+                      <button onclick="deleteRow('crushing', ${idx})" class="p-1.5 rounded hover:bg-rose-100 text-rose-600">🗑️</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderBargingSheet() {
+      const rows = appState.barging;
+      return `
+        <div class="max-w-[1300px] mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-blue-50/60">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold text-white bg-blue-600">INPUT BARGING</span>
+                <h2 class="text-base font-extrabold text-slate-900">Input_Barging</h2>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">Data pengapalan tongkang (TB/BG), Shipping Instruction, EWH, dan perhitungan loading rate otomatis.</p>
+            </div>
+            <button onclick="addBargingRow()" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">
+              + Tambah Barge
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse min-w-[960px]">
+              <thead class="bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="p-2.5">Tgl Laporan</th>
+                  <th class="p-2.5">Barge (TB / BG)</th>
+                  <th class="p-2.5">Nomor SI</th>
+                  <th class="p-2.5">Status</th>
+                  <th class="p-2.5">Start</th>
+                  <th class="p-2.5">Complete</th>
+                  <th class="p-2.5 text-right">Dur (h)</th>
+                  <th class="p-2.5 text-right">EWH (h)</th>
+                  <th class="p-2.5 text-right">Qty Today (MT)</th>
+                  <th class="p-2.5 text-right">Qty Total (MT)</th>
+                  <th class="p-2.5 text-right">Rate (MT/h)</th>
+                  <th class="p-2.5 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${rows.map((r, idx) => {
+                  const rate = r.ewh > 0 ? r.qtyTotal / r.ewh : 0;
+                  return `
+                    <tr class="hover:bg-blue-50/40">
+                      <td class="p-1.5"><input type="date" class="cell-input" value="${r.date}" onchange="updateRow('barging', ${idx}, 'date', this.value)" /></td>
+                      <td class="p-1.5 min-w-[230px]"><input type="text" class="cell-input font-semibold" value="${r.barge}" onchange="updateRow('barging', ${idx}, 'barge', this.value)" /></td>
+                      <td class="p-1.5"><input type="text" class="cell-input" value="${r.si}" onchange="updateRow('barging', ${idx}, 'si', this.value)" /></td>
+                      <td class="p-1.5">
+                        <select class="cell-input" onchange="updateRow('barging', ${idx}, 'status', this.value)">
+                          <option value="Loading" ${r.status === 'Loading' ? 'selected' : ''}>Loading</option>
+                          <option value="Completed" ${r.status === 'Completed' ? 'selected' : ''}>Completed</option>
+                        </select>
+                      </td>
+                      <td class="p-1.5"><input type="text" class="cell-input" value="${r.start}" onchange="updateRow('barging', ${idx}, 'start', this.value)" /></td>
+                      <td class="p-1.5"><input type="text" class="cell-input" value="${r.complete}" onchange="updateRow('barging', ${idx}, 'complete', this.value)" /></td>
+                      <td class="p-1.5 w-20"><input type="number" step="0.1" class="cell-input text-right" value="${r.duration}" onchange="updateRow('barging', ${idx}, 'duration', Number(this.value))" /></td>
+                      <td class="p-1.5 w-20"><input type="number" step="0.05" class="cell-input text-right" value="${r.ewh}" onchange="updateRow('barging', ${idx}, 'ewh', Number(this.value))" /></td>
+                      <td class="p-1.5 w-24"><input type="number" step="0.1" class="cell-input text-right text-blue-700 font-semibold" value="${r.qtyToday}" onchange="updateRow('barging', ${idx}, 'qtyToday', Number(this.value))" /></td>
+                      <td class="p-1.5 w-24"><input type="number" step="0.1" class="cell-input text-right font-bold" value="${r.qtyTotal}" onchange="updateRow('barging', ${idx}, 'qtyTotal', Number(this.value))" /></td>
+                      <td class="p-2 text-right font-bold text-blue-700 bg-blue-50/40">${fmtInt(rate)}</td>
+                      <td class="p-1.5 text-center">
+                        <button onclick="deleteRow('barging', ${idx})" class="p-1.5 rounded hover:bg-rose-100 text-rose-600">🗑️</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStockOpnameSheet() {
+      const rows = appState.stockOpname;
+      return `
+        <div class="max-w-[1200px] mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-200 bg-cyan-50/60">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold text-white bg-cyan-700">STOCK OPNAME</span>
+              <h2 class="text-base font-extrabold text-slate-900">Input_StockOpname</h2>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">Posisi stok ROM & Crushed serta parameter kualitas rata-rata. Angka negatif akan memicu alert kritis di Dashboard.</p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse min-w-[720px]">
+              <thead class="bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="p-2.5">Kategori</th>
+                  <th class="p-2.5">Nama Stockpile</th>
+                  <th class="p-2.5 text-center">Masuk Kapasitas ROM Jetty</th>
+                  <th class="p-2.5 text-right">Volume Stok (MT)</th>
+                  <th class="p-2.5 text-right">CV (arb)</th>
+                  <th class="p-2.5 text-right">TS (%)</th>
+                  <th class="p-2.5 text-right">ASH (%)</th>
+                  <th class="p-2.5 text-right">TM (%)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${rows.map((r, idx) => `
+                  <tr class="hover:bg-cyan-50/30">
+                    <td class="p-2.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold ${r.group === 'ROM' ? 'bg-emerald-100 text-emerald-800' : 'bg-orange-100 text-orange-800'}">${r.group}</span></td>
+                    <td class="p-2.5 font-bold text-slate-800">${r.name}</td>
+                    <td class="p-2.5 text-center">
+                      <input type="checkbox" ${r.inJettyCap ? 'checked' : ''} onchange="updateRow('stockOpname', ${idx}, 'inJettyCap', this.checked)" class="w-4 h-4 accent-emerald-600" />
+                    </td>
+                    <td class="p-1.5 w-36"><input type="number" step="0.1" class="cell-input text-right font-bold ${r.qty < 0 ? 'text-rose-600' : 'text-slate-900'}" value="${r.qty}" onchange="updateRow('stockOpname', ${idx}, 'qty', Number(this.value))" /></td>
+                    <td class="p-1.5 w-24"><input type="number" class="cell-input text-right" value="${r.cv}" onchange="updateRow('stockOpname', ${idx}, 'cv', Number(this.value))" /></td>
+                    <td class="p-1.5 w-24"><input type="number" step="0.01" class="cell-input text-right" value="${r.ts}" onchange="updateRow('stockOpname', ${idx}, 'ts', Number(this.value))" /></td>
+                    <td class="p-1.5 w-24"><input type="number" step="0.01" class="cell-input text-right" value="${r.ash}" onchange="updateRow('stockOpname', ${idx}, 'ash', Number(this.value))" /></td>
+                    <td class="p-1.5 w-24"><input type="number" step="0.01" class="cell-input text-right" value="${r.tm}" onchange="updateRow('stockOpname', ${idx}, 'tm', Number(this.value))" /></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCatatanSheet() {
+      const rows = appState.catatan;
+      return `
+        <div class="max-w-[1200px] mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+            <div>
+              <h2 class="text-base font-extrabold text-slate-900">Input_Catatan (Field Notes & Cuaca)</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Catatan cuaca, durasi hujan, curah hujan (mm), dan kendala lapangan Shift 1 & Shift 2.</p>
+            </div>
+            <button onclick="addCatatanRow()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">
+              + Tambah Catatan
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse min-w-[820px]">
+              <thead class="bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider border-b border-slate-200">
+                <tr>
+                  <th class="p-2.5 w-32">Tanggal</th>
+                  <th class="p-2.5 w-32">Cuaca</th>
+                  <th class="p-2.5 w-24 text-right">Hujan (Jam)</th>
+                  <th class="p-2.5 w-24 text-right">Curah (mm)</th>
+                  <th class="p-2.5">Catatan Shift 1</th>
+                  <th class="p-2.5">Catatan Shift 2</th>
+                  <th class="p-2.5 w-12 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${rows.map((r, idx) => `
+                  <tr class="hover:bg-slate-50">
+                    <td class="p-1.5"><input type="date" class="cell-input" value="${r.date}" onchange="updateRow('catatan', ${idx}, 'date', this.value)" /></td>
+                    <td class="p-1.5"><input type="text" class="cell-input font-semibold" value="${r.weather}" onchange="updateRow('catatan', ${idx}, 'weather', this.value)" /></td>
+                    <td class="p-1.5"><input type="number" step="0.1" class="cell-input text-right" value="${r.rainHours}" onchange="updateRow('catatan', ${idx}, 'rainHours', Number(this.value))" /></td>
+                    <td class="p-1.5"><input type="number" step="0.1" class="cell-input text-right" value="${r.rainfallMm}" onchange="updateRow('catatan', ${idx}, 'rainfallMm', Number(this.value))" /></td>
+                    <td class="p-1.5"><textarea rows="2" class="cell-input text-[11px]" onchange="updateRow('catatan', ${idx}, 'shift1', this.value)">${r.shift1}</textarea></td>
+                    <td class="p-1.5"><textarea rows="2" class="cell-input text-[11px]" onchange="updateRow('catatan', ${idx}, 'shift2', this.value)">${r.shift2}</textarea></td>
+                    <td class="p-1.5 text-center"><button onclick="deleteRow('catatan', ${idx})" class="p-1.5 rounded hover:bg-rose-100 text-rose-600">🗑️</button></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSetupSheet() {
+      const s = appState.setup;
+      return `
+        <div class="max-w-[900px] mx-auto bg-white rounded-xl shadow-sm border border-slate-200 p-5 space-y-5">
+          <div class="border-b border-slate-200 pb-3">
+            <h2 class="text-base font-extrabold text-slate-900">Setup · Parameter Master & Target Plan</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Ubah nama perusahaan, lokasi jetty, periode laporan, kapasitas stockpile, serta target harian/YTD.</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Nama Perusahaan</label>
+              <input type="text" value="${s.companyName}" onchange="updateSetup('companyName', this.value)" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Nama Jetty</label>
+              <input type="text" value="${s.jettyName}" onchange="updateSetup('jettyName', this.value)" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block font-semibold text-slate-600 mb-1">Lokasi</label>
+              <input type="text" value="${s.location}" onchange="updateSetup('location', this.value)" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Nama Periode</label>
+              <input type="text" value="${s.periodName}" onchange="updateSetup('periodName', this.value)" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Kapasitas ROM Jetty (MT)</label>
+              <input type="number" value="${s.romJettyCapacity}" onchange="updateSetup('romJettyCapacity', Number(this.value))" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Tanggal Mulai Periode</label>
+              <input type="date" value="${s.periodStart}" onchange="updateSetup('periodStart', this.value)" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Tanggal Akhir Periode</label>
+              <input type="date" value="${s.periodEnd}" onchange="updateSetup('periodEnd', this.value)" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Plan Hauling / Hari (MT)</label>
+              <input type="number" value="${s.planHaulingDay}" onchange="updateSetup('planHaulingDay', Number(this.value))" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Plan Crushing / Hari (MT)</label>
+              <input type="number" value="${s.planCrushingDay}" onchange="updateSetup('planCrushingDay', Number(this.value))" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:border-emerald-600 focus:outline-none" />
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDataCheckSheet(m) {
+      return `
+        <div class="max-w-[1150px] mx-auto space-y-4">
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-extrabold text-slate-900">Data Check & Validasi Kualitas Input</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Pemeriksaan otomatis anomali stok negatif, crusher jalan tanpa produksi, dan kelengkapan baris input.</p>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-center">
+                <div class="text-lg font-extrabold text-amber-600 leading-none">${m.totalHealthIssues}</div>
+                <div class="text-[10px] text-amber-700 font-semibold mt-0.5">Baris Perlu Dicek</div>
+              </div>
+              <div class="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-center">
+                <div class="text-lg font-extrabold text-rose-600 leading-none">${m.alerts.length}</div>
+                <div class="text-[10px] text-rose-700 font-semibold mt-0.5">Alert Aktif</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 font-bold text-xs uppercase tracking-wider text-slate-700">
+              Daftar Temuan Anomali & Rekomendasi Tindakan
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left border-collapse min-w-[680px]">
+                <thead class="bg-slate-100 text-[10px] uppercase text-slate-500">
+                  <tr>
+                    <th class="p-2.5">Sheet Sumber</th>
+                    <th class="p-2.5">Tingkat</th>
+                    <th class="p-2.5">Temuan / Anomali</th>
+                    <th class="p-2.5">Rekomendasi Tindak Lanjut</th>
+                    <th class="p-2.5 text-center">Buka Sheet</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${m.dataCheckIssues.map(item => `
+                    <tr class="hover:bg-slate-50">
+                      <td class="p-2.5 font-mono font-semibold text-slate-700">${item.sheet}</td>
+                      <td class="p-2.5">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          item.severity === 'Kritis' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
+                        }">${item.severity}</span>
+                      </td>
+                      <td class="p-2.5 text-slate-800 font-medium">${item.issue}</td>
+                      <td class="p-2.5 text-slate-600">${item.recommendation}</td>
+                      <td class="p-2.5 text-center">
+                        <button onclick="switchTab('${item.sheet}')" class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold">
+                          Perbaiki →
+                        </button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPanduanSheet() {
+      return `
+        <div class="max-w-[960px] mx-auto bg-white rounded-xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-5">
+          <div class="border-b border-slate-200 pb-3">
+            <span class="px-2.5 py-1 rounded-full bg-teal-100 text-teal-800 text-[10px] font-bold uppercase">SOP & Dokumentasi</span>
+            <h2 class="text-lg font-extrabold text-slate-900 mt-2">Panduan Penggunaan Jetty Daily Coal Handling Dashboard</h2>
+            <p class="text-xs text-slate-500 mt-1">Dirancang mengikuti struktur operasional harian jetty batubara (Hauling, Crushing, Barging, Stock Opname, dan Data Health).</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
+              <h3 class="font-extrabold text-emerald-900 mb-2">📋 Alur Update Harian (5 Langkah)</h3>
+              <ol class="list-decimal list-inside space-y-1.5 text-emerald-900/90">
+                <li><strong>Input Hauling:</strong> Masukkan data ritase & tonase di tab <code class="font-mono bg-white px-1 rounded">Input_Hauling_SIP</code> dan <code class="font-mono bg-white px-1 rounded">Input_Hauling_MBG</code>.</li>
+                <li><strong>Input Crushing:</strong> Catat jam operasi dan hasil output di <code class="font-mono bg-white px-1 rounded">Input_Crushing</code>.</li>
+                <li><strong>Input Barging:</strong> Jika ada pemuatan tongkang, isi data TB/BG, SI, EWH, dan tonase di <code class="font-mono bg-white px-1 rounded">Input_Barging</code>.</li>
+                <li><strong>Catatan & Validasi:</strong> Lengkapi cuaca & kondisi jalan di <code class="font-mono bg-white px-1 rounded">Input_Catatan</code>, lalu periksa <code class="font-mono bg-white px-1 rounded">Data_Check</code>.</li>
+                <li><strong>Export ke Excel:</strong> Klik tombol <strong>Export Excel (.xlsx)</strong> di kanan atas untuk mengunduh workbook Microsoft Excel berformula lengkap.</li>
+              </ol>
+            </div>
+
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <h3 class="font-extrabold text-slate-800 mb-2">⚙️ Struktur File Excel (.xlsx) yang Diunduh</h3>
+              <ul class="space-y-1.5 text-slate-700">
+                <li>• <strong>10 Worksheet Berwarna:</strong> Seluruh tab (Dashboard s/d Data_Check) memiliki warna tab persis seperti standar operasional.</li>
+                <li>• <strong>Formula Dinamis Excel:</strong> Kartu KPI, Progress Bar, Stock Position, dan Barging Summary memakai rumus <code class="font-mono">SUMIFS</code>, <code class="font-mono">SUM</code>, <code class="font-mono">MAX</code>, <code class="font-mono">IF</code>, dan <code class="font-mono">REPT</code>.</li>
+                <li>• <strong>Siap Buat Grafik Native Excel:</strong> Tersedia tabel ringkasan harian & bulanan di sheet <code class="font-mono">Dashboard</code> agar Anda dapat langsung menambahkan Combo Chart bila diperlukan.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 8. AKSI EDIT DATA (LIVE RE-CALCULATION)
+    // =========================================================================
+    function updateSelectedDate(val) {
+      appState.selectedDate = val;
+      saveState();
+      renderAll();
+    }
+
+    function updateSetup(field, val) {
+      appState.setup[field] = val;
+      saveState();
+      renderAll();
+      showToast('Parameter Setup diperbarui.', 'success');
+    }
+
+    function updateRow(collection, idx, field, val) {
+      if (appState[collection] && appState[collection][idx]) {
+        appState[collection][idx][field] = val;
+        saveState();
+        renderAll();
+      }
+    }
+
+    function deleteRow(collection, idx) {
+      if (appState[collection]) {
+        appState[collection].splice(idx, 1);
+        saveState();
+        renderAll();
+        showToast('Baris dihapus & dashboard diperbarui.', 'info');
+      }
+    }
+
+    function addHaulingRow(key) {
+      const m = computeMetrics();
+      appState[key].push({
+        id: Date.now(),
+        date: m.reportDate,
+        shift: 'Shift 1',
+        contractor: 'PT. BPH',
+        customer: key === 'haulingMBG' ? 'MBG' : 'PT LAAH',
+        product: key === 'haulingMBG' ? 'ROM MBG' : 'ROM LS-LA',
+        ritase: 5,
+        qty: 125.0,
+        note: 'Input baru'
+      });
+      saveState();
+      renderAll();
+      showToast('Baris hauling baru ditambahkan.', 'success');
+    }
+
+    function addCrushingRow() {
+      const m = computeMetrics();
+      appState.crushing.push({
+        id: Date.now(),
+        date: m.reportDate,
+        shift: 'Shift 1',
+        unit: 'Crusher 01',
+        runHours: 7.0,
+        product: 'Crushed LS-LA',
+        qty: 140.0,
+        note: 'Input baru'
+      });
+      saveState();
+      renderAll();
+      showToast('Baris crushing baru ditambahkan.', 'success');
+    }
+
+    function addBargingRow() {
+      const m = computeMetrics();
+      appState.barging.push({
+        id: Date.now(),
+        date: m.reportDate,
+        barge: 'TB. BARU 01 / BG. BARU 3001',
+        si: '261/UL-HOU/XII/2026',
+        status: 'Loading',
+        start: '30 Nov 08:00',
+        complete: '-',
+        duration: 6.0,
+        ewh: 4.5,
+        qtyToday: 4500.0,
+        qtyTotal: 4500.0
+      });
+      saveState();
+      renderAll();
+      showToast('Baris barging baru ditambahkan.', 'success');
+    }
+
+    function addCatatanRow() {
+      const m = computeMetrics();
+      appState.catatan.push({
+        id: Date.now(),
+        date: m.reportDate,
+        weather: 'CERAH',
+        rainHours: 0,
+        rainfallMm: 0,
+        shift1: 'Operasi berjalan lancar.',
+        shift2: 'Operasi berjalan lancar.'
+      });
+      saveState();
+      renderAll();
+      showToast('Catatan harian baru ditambahkan.', 'success');
+    }
+
+    // =========================================================================
+    // 9. RENDER UTAMA
+    // =========================================================================
+    function renderAll() {
+      const m = computeMetrics();
+      renderChrome(m);
+
+      const viewport = document.getElementById('sheetViewport');
+      switch (appState.activeTab) {
+        case 'Dashboard':
+          viewport.innerHTML = renderDashboard(m);
+          initDashboardCharts(m);
+          break;
+        case 'Panduan':
+          viewport.innerHTML = renderPanduanSheet();
+          break;
+        case 'Input_Hauling_SIP':
+          viewport.innerHTML = renderHaulingSheet('haulingSIP', 'Input_Hauling_SIP', '#15803d');
+          break;
+        case 'Input_Hauling_MBG':
+          viewport.innerHTML = renderHaulingSheet('haulingMBG', 'Input_Hauling_MBG', '#16a34a');
+          break;
+        case 'Input_Crushing':
+          viewport.innerHTML = renderCrushingSheet();
+          break;
+        case 'Input_Barging':
+          viewport.innerHTML = renderBargingSheet();
+          break;
+        case 'Input_StockOpname':
+          viewport.innerHTML = renderStockOpnameSheet();
+          break;
+        case 'Input_Catatan':
+          viewport.innerHTML = renderCatatanSheet();
+          break;
+        case 'Setup':
+          viewport.innerHTML = renderSetupSheet();
+          break;
+        case 'Data_Check':
+          viewport.innerHTML = renderDataCheckSheet(m);
+          break;
+      }
+    }
+
+    // =========================================================================
+    // 10. EXPORT KE FILE MICROSOFT EXCEL ASLI (.XLSX) DENGAN EXCELJS
+    // =========================================================================
+    async function exportToExcel() {
+      const btn = document.getElementById('exportExcelBtn');
+      const originalText = btn.innerHTML;
+
+      try {
+        if (typeof ExcelJS === 'undefined') {
+          showToast('Library ExcelJS sedang dimuat, silakan coba beberapa detik lagi.', 'error');
+          return;
+        }
+
+        btn.disabled = true;
+        btn.innerHTML = '<span>Membuat .xlsx...</span>';
+
+        const wb = new ExcelJS.Workbook();
+        wb.creator = 'Jetty Daily Coal Handling Dashboard';
+        wb.created = new Date();
+
+        const m = computeMetrics();
+        const s = appState.setup;
+
+        // Gaya border tipis standar Excel modern
+        const thinBorder = {
+          top: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+          left: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+          bottom: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+          right: { style: 'thin', color: { argb: 'FFD1D5DB' } }
+        };
+
+        // Helper membuat sheet tabel rapi
+        function styleTableHeader(row, bgArgb) {
+          row.height = 24;
+          row.eachCell(cell => {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgArgb } };
+            cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+            cell.border = thinBorder;
+          });
+        }
+
+        // ---------------------------------------------------------------------
+        // SHEET 1: DASHBOARD (DENGAN SIDEBAR EMERALD, KARTU KPI & FORMULA AKTIF)
+        // ---------------------------------------------------------------------
+        const wsDash = wb.addWorksheet('Dashboard', {
+          views: [{ showGridLines: false }],
+          properties: { tabColor: { argb: 'FF166534' } }
+        });
+
+        wsDash.columns = [
+          { width: 14 }, { width: 12 }, { width: 2.5 }, // Sidebar A-B, spacer C
+          { width: 14 }, { width: 13 }, { width: 11 },  // Card 1 D-F
+          { width: 14 }, { width: 13 }, { width: 11 },  // Card 2 G-I
+          { width: 14 }, { width: 13 }, { width: 11 },  // Card 3 J-L
+          { width: 14 }, { width: 13 }, { width: 12 }   // Card 4 M-O
+        ];
+
+        // Latar belakang abu-abu muda seluruh area kanvas dashboard
+        for (let r = 1; r <= 34; r++) {
+          for (let c = 1; c <= 15; c++) {
+            const cell = wsDash.getCell(r, c);
+            if (c <= 2) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F3825' } };
+              cell.font = { name: 'Calibri', size: 10, color: { argb: 'FFFFFFFF' } };
+            } else {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF2F5' } };
+              cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF1E293B' } };
+            }
+          }
+        }
+
+        // Sidebar Content (Kolom A:B)
+        wsDash.mergeCells('A2:B2');
+        wsDash.getCell('A2').value = 'JETTY OPS';
+        wsDash.getCell('A2').font = { name: 'Calibri', size: 15, bold: true, color: { argb: 'FFFFFFFF' } };
+
+        wsDash.mergeCells('A3:B3');
+        wsDash.getCell('A3').value = 'Coal Handling Dashboard';
+        wsDash.getCell('A3').font = { name: 'Calibri', size: 9, color: { argb: 'FFA7F3D0' } };
+
+        wsDash.mergeCells('A5:B5');
+        wsDash.getCell('A5').value = 'REPORT DATE';
+        wsDash.getCell('A5').font = { name: 'Calibri', size: 8, bold: true, color: { argb: 'FF6EE7B7' } };
+
+        wsDash.mergeCells('A6:B6');
+        wsDash.getCell('A6').value = { formula: 'IF(I3="",J3,I3)', result: m.reportDate };
+        wsDash.getCell('A6').font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+
+        wsDash.mergeCells('A8:B8');
+        wsDash.getCell('A8').value = 'DATA HEALTH';
+        wsDash.getCell('A8').font = { name: 'Calibri', size: 8, bold: true, color: { argb: 'FF6EE7B7' } };
+
+        wsDash.mergeCells('A9:B9');
+        wsDash.getCell('A9').value = { formula: 'Data_Check!B3', result: m.totalHealthIssues };
+        wsDash.getCell('A9').font = { name: 'Calibri', size: 18, bold: true, color: { argb: 'FFFBBF24' } };
+
+        wsDash.mergeCells('A11:B11');
+        wsDash.getCell('A11').value = 'UPDATE HARIAN';
+        wsDash.getCell('A11').font = { name: 'Calibri', size: 8, bold: true, color: { argb: 'FF6EE7B7' } };
+
+        const steps = ['1. Paste data hauling', '2. Paste data crushing', '3. Isi barging (jika ada)', '4. Isi catatan, cek alert', '5. Pilih tanggal (opsional)'];
+        steps.forEach((txt, i) => {
+          wsDash.mergeCells(`A${12 + i}:B${12 + i}`);
+          wsDash.getCell(`A${12 + i}`).value = txt;
+          wsDash.getCell(`A${12 + i}`).font = { name: 'Calibri', size: 9, color: { argb: 'FFD1FAE5' } };
+        });
+
+        // Header Utama (Row 2-3, Kolom D:O)
+        for (let r = 2; r <= 3; r++) {
+          for (let c = 4; c <= 15; c++) {
+            wsDash.getCell(r, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+          }
+        }
+        wsDash.mergeCells('D2:G2');
+        wsDash.getCell('D2').value = 'Daily Coal Handling Dashboard';
+        wsDash.getCell('D2').font = { name: 'Calibri', size: 16, bold: true, color: { argb: 'FF0F172A' } };
+
+        wsDash.mergeCells('D3:G3');
+        wsDash.getCell('D3').value = { formula: 'Setup!B2 & " · " & Setup!B3 & " · Period " & Setup!B5', result: `${s.companyName} · ${s.jettyName}` };
+        wsDash.getCell('D3').font = { name: 'Calibri', size: 9, color: { argb: 'FF64748B' } };
+
+        wsDash.getCell('H2').value = 'REPORT DATE';
+        wsDash.getCell('H2').font = { size: 8, bold: true, color: { argb: 'FF64748B' } };
+        wsDash.getCell('H3').value = { formula: 'A6', result: m.reportDate };
+        wsDash.getCell('H3').font = { size: 10, bold: true };
+
+        wsDash.getCell('I2').value = 'PILIH TANGGAL';
+        wsDash.getCell('I2').font = { size: 8, bold: true, color: { argb: 'FF64748B' } };
+        wsDash.getCell('I3').value = appState.selectedDate || '';
+        wsDash.getCell('I3').border = thinBorder;
+
+        wsDash.getCell('J2').value = 'LATEST DATA';
+        wsDash.getCell('J2').font = { size: 8, bold: true, color: { argb: 'FF64748B' } };
+        wsDash.getCell('J3').value = m.latestDate;
+        wsDash.getCell('J3').font = { size: 10, bold: true };
+
+        wsDash.mergeCells('L2:O2');
+        wsDash.getCell('L2').value = 'STATUS · MTD vs PLAN';
+        wsDash.getCell('L2').font = { size: 8, bold: true, color: { argb: 'FF64748B' } };
+        wsDash.getCell('L2').alignment = { horizontal: 'center' };
+
+        wsDash.mergeCells('L3:O3');
+        wsDash.getCell('L3').value = { formula: 'IF(AND(F7>=0.9,I7>=0.9),"● ON TRACK","● BEHIND PLAN")', result: m.isOnTrack ? '● ON TRACK' : '● BEHIND PLAN' };
+        wsDash.getCell('L3').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: m.isOnTrack ? 'FF15803D' : 'FFBE123C' } };
+        wsDash.getCell('L3').font = { size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+        wsDash.getCell('L3').alignment = { horizontal: 'center', vertical: 'middle' };
+
+        // Helper Kartu KPI (Row 5-9)
+        function buildKpiCard(startCol, title, accentArgb, todayFormula, todayRes, mtdLabel, mtdFormula, mtdRes, pctFormula, pctRes, ytdFormula, ytdRes) {
+          const c1 = startCol;
+          const c2 = startCol + 1;
+          const c3 = startCol + 2;
+          for (let r = 5; r <= 9; r++) {
+            for (let c = c1; c <= c3; c++) {
+              const cell = wsDash.getCell(r, c);
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+              cell.border = {
+                top: r === 5 ? { style: 'thick', color: { argb: accentArgb } } : undefined,
+                bottom: r === 9 ? { style: 'thin', color: { argb: 'FFE2E8F0' } } : undefined
+              };
+            }
+          }
+          wsDash.mergeCells(5, c1, 5, c3);
+          wsDash.getCell(5, c1).value = title;
+          wsDash.getCell(5, c1).font = { size: 9, bold: true, color: { argb: 'FF475569' } };
+
+          wsDash.mergeCells(6, c1, 6, c3);
+          wsDash.getCell(6, c1).value = { formula: todayFormula, result: todayRes };
+          wsDash.getCell(6, c1).font = { size: 18, bold: true, color: { argb: accentArgb } };
+          wsDash.getCell(6, c1).numFmt = '#,##0.0';
+
+          wsDash.getCell(7, c1).value = mtdLabel;
+          wsDash.getCell(7, c1).font = { size: 9, bold: true, color: { argb: 'FF64748B' } };
+          wsDash.getCell(7, c2).value = { formula: mtdFormula, result: mtdRes };
+          wsDash.getCell(7, c2).font = { size: 10, bold: true };
+          wsDash.getCell(7, c2).numFmt = '#,##0.0';
+
+          wsDash.getCell(7, c3).value = pctFormula ? { formula: pctFormula, result: pctRes } : 'no plan';
+          wsDash.getCell(7, c3).font = { size: 9, bold: true, color: { argb: 'FFBE123C' } };
+          if (pctFormula) wsDash.getCell(7, c3).numFmt = '0%';
+
+          // Progress Bar berbasis REPT
+          wsDash.mergeCells(8, c1, 8, c3);
+          wsDash.getCell(8, c1).value = pctFormula
+            ? { formula: `REPT("█",MIN(15,ROUND(${wsDash.getCell(7, c3).address}*15,0)))&REPT("░",MAX(0,15-ROUND(${wsDash.getCell(7, c3).address}*15,0)))` }
+            : '██████████░░░░░';
+          wsDash.getCell(8, c1).font = { name: 'Calibri', size: 9, color: { argb: accentArgb } };
+
+          wsDash.getCell(9, c1).value = 'YTD / INFO';
+          wsDash.getCell(9, c1).font = { size: 8, color: { argb: 'FF94A3B8' } };
+          wsDash.mergeCells(9, c2, 9, c3);
+          wsDash.getCell(9, c2).value = { formula: ytdFormula, result: ytdRes };
+          wsDash.getCell(9, c2).font = { size: 9, bold: true, color: { argb: 'FF334155' } };
+          wsDash.getCell(9, c2).numFmt = '#,##0';
+        }
+
+        // 4 Kartu KPI dengan rumus Excel aktif
+        buildKpiCard(4, 'COAL HAULING (MT · TODAY)', 'FF15803D',
+          'SUMIFS(Input_Hauling_SIP!G4:G200,Input_Hauling_SIP!A4:A200,A6)+SUMIFS(Input_Hauling_MBG!G4:G200,Input_Hauling_MBG!A4:A200,A6)', m.haulingToday,
+          'MTD', 'SUM(Input_Hauling_SIP!G4:G200)+SUM(Input_Hauling_MBG!G4:G200)', m.haulingMtd,
+          'IFERROR(E7/(Setup!B8*4),0)', m.haulingMtdPct / 100,
+          'Setup!B11+E7', m.haulingYtd
+        );
+
+        buildKpiCard(7, 'COAL CRUSHING (MT · TODAY)', 'FFEA580C',
+          'SUMIFS(Input_Crushing!F4:F200,Input_Crushing!A4:A200,A6)', m.crushingToday,
+          'MTD', 'SUM(Input_Crushing!F4:F200)', m.crushingMtd,
+          'IFERROR(H7/(Setup!B9*4),0)', m.crushingMtdPct / 100,
+          'Setup!B12+H7', m.crushingYtd
+        );
+
+        buildKpiCard(10, 'COAL BARGING (MT · TODAY)', 'FF2563EB',
+          'SUMIFS(Input_Barging!I4:I200,Input_Barging!A4:A200,A6)', m.bargingToday,
+          'MTD', 'SUM(Input_Barging!J4:J200)', m.bargingMtd,
+          null, 0,
+          'Setup!B13+K7', m.bargingYtd
+        );
+
+        buildKpiCard(13, 'STOCK ON HAND (MT)', 'FF0F766E',
+          'SUM(Input_StockOpname!D4:D20)', m.totalStock,
+          'ROM Jetty', 'SUMIFS(Input_StockOpname!D4:D20,Input_StockOpname!C4:C20,"YA")', m.romJettyQty,
+          'IFERROR(N7/Setup!B10,0)', m.romUtilPct / 100,
+          'SUMIFS(Input_StockOpname!D4:D20,Input_StockOpname!A4:A20,"CRUSHED")', m.crushedTotal
+        );
+
+        // Tabel Stock Position di Dashboard (Row 11-20, Kolom D:H)
+        wsDash.mergeCells('D11:H11');
+        wsDash.getCell('D11').value = 'STOCK POSITION (LINKED TO INPUT_STOCKOPNAME)';
+        wsDash.getCell('D11').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F3825' } };
+        wsDash.getCell('D11').font = { size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+
+        wsDash.getCell('D12').value = 'Stockpile';
+        wsDash.getCell('E12').value = 'Group';
+        wsDash.getCell('F12').value = 'Volume (MT)';
+        wsDash.getCell('G12').value = 'CV (arb)';
+        wsDash.getCell('H12').value = 'ASH (%)';
+        for (let c = 4; c <= 8; c++) {
+          wsDash.getCell(12, c).font = { size: 9, bold: true };
+          wsDash.getCell(12, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+          wsDash.getCell(12, c).border = thinBorder;
+        }
+
+        appState.stockOpname.forEach((st, idx) => {
+          const r = 13 + idx;
+          const srcRow = 4 + idx;
+          wsDash.getCell(r, 4).value = { formula: `Input_StockOpname!B${srcRow}`, result: st.name };
+          wsDash.getCell(r, 5).value = { formula: `Input_StockOpname!A${srcRow}`, result: st.group };
+          wsDash.getCell(r, 6).value = { formula: `Input_StockOpname!D${srcRow}`, result: st.qty };
+          wsDash.getCell(r, 6).numFmt = '#,##0.0';
+          wsDash.getCell(r, 7).value = { formula: `Input_StockOpname!E${srcRow}`, result: st.cv };
+          wsDash.getCell(r, 8).value = { formula: `Input_StockOpname!G${srcRow}`, result: st.ash };
+          for (let c = 4; c <= 8; c++) {
+            wsDash.getCell(r, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+            wsDash.getCell(r, c).border = thinBorder;
+            if (c === 6 && st.qty < 0) wsDash.getCell(r, c).font = { bold: true, color: { argb: 'FFDC2626' } };
+          }
+        });
+
+        // Panel Alerts & Field Notes di Dashboard (Row 11-20, Kolom J:O)
+        wsDash.mergeCells('J11:O11');
+        wsDash.getCell('J11').value = `ALERTS & ACTION (${m.alerts.length} AKTIF) + FIELD NOTES`;
+        wsDash.getCell('J11').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBE123C' } };
+        wsDash.getCell('J11').font = { size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+
+        m.alerts.slice(0, 5).forEach((al, idx) => {
+          const r = 12 + idx;
+          wsDash.mergeCells(`J${r}:O${r}`);
+          wsDash.getCell(r, 10).value = `• ${al.text}`;
+          wsDash.getCell(r, 10).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+          wsDash.getCell(r, 10).font = { size: 9, color: { argb: al.severity === 'critical' ? 'FFBE123C' : 'FF334155' } };
+          wsDash.getCell(r, 10).border = thinBorder;
+        });
+
+        wsDash.mergeCells('J18:O18');
+        wsDash.getCell('J18').value = `FIELD NOTES (${fmtDateShort(m.activeNote.date)}) · ${m.activeNote.weather} · Rain ${m.activeNote.rainHours}h (${m.activeNote.rainfallMm}mm)`;
+        wsDash.getCell('J18').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+        wsDash.getCell('J18').font = { size: 9, bold: true, color: { argb: 'FF92400E' } };
+
+        wsDash.mergeCells('J19:O19');
+        wsDash.getCell('J19').value = `S1: ${m.activeNote.shift1}`;
+        wsDash.getCell('J19').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+        wsDash.getCell('J19').font = { size: 9 };
+
+        wsDash.mergeCells('J20:O20');
+        wsDash.getCell('J20').value = `S2: ${m.activeNote.shift2}`;
+        wsDash.getCell('J20').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+        wsDash.getCell('J20').font = { size: 9 };
+
+        // Barging Summary di Dashboard (Row 22-27, Kolom D:O)
+        wsDash.mergeCells('D22:O22');
+        wsDash.getCell('D22').value = `BARGING SUMMARY · ${s.periodName}`;
+        wsDash.getCell('D22').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+        wsDash.getCell('D22').font = { size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+
+        const bargingDashHeaders = ['#', 'Barge (TB / BG)', 'SI', 'Status', 'Start', 'Complete', 'Dur (h)', 'EWH (h)', 'Qty (MT)', 'Rate (MT/h)'];
+        // Kolom D..M (merge D:F untuk nama barge)
+        wsDash.getCell('D23').value = '#';
+        wsDash.mergeCells('E23:G23'); wsDash.getCell('E23').value = 'BARGE (TB / BG)';
+        wsDash.getCell('H23').value = 'SI';
+        wsDash.getCell('I23').value = 'STATUS';
+        wsDash.getCell('J23').value = 'START';
+        wsDash.getCell('K23').value = 'COMPLETE';
+        wsDash.getCell('L23').value = 'DUR (h)';
+        wsDash.getCell('M23').value = 'EWH (h)';
+        wsDash.getCell('N23').value = 'QTY (MT)';
+        wsDash.getCell('O23').value = 'RATE (MT/h)';
+        for (let c = 4; c <= 15; c++) {
+          wsDash.getCell(23, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+          wsDash.getCell(23, c).font = { size: 9, bold: true };
+          wsDash.getCell(23, c).border = thinBorder;
+        }
+
+        appState.barging.forEach((b, idx) => {
+          const r = 24 + idx;
+          const src = 4 + idx;
+          wsDash.getCell(r, 4).value = idx + 1;
+          wsDash.mergeCells(r, 5, r, 7);
+          wsDash.getCell(r, 5).value = { formula: `Input_Barging!B${src}`, result: b.barge };
+          wsDash.getCell(r, 8).value = { formula: `Input_Barging!C${src}`, result: b.si };
+          wsDash.getCell(r, 9).value = { formula: `Input_Barging!D${src}`, result: b.status };
+          wsDash.getCell(r, 10).value = { formula: `Input_Barging!E${src}`, result: b.start };
+          wsDash.getCell(r, 11).value = { formula: `Input_Barging!F${src}`, result: b.complete };
+          wsDash.getCell(r, 12).value = { formula: `Input_Barging!G${src}`, result: b.duration };
+          wsDash.getCell(r, 13).value = { formula: `Input_Barging!H${src}`, result: b.ewh };
+          wsDash.getCell(r, 14).value = { formula: `Input_Barging!J${src}`, result: b.qtyTotal };
+          wsDash.getCell(r, 14).numFmt = '#,##0.0';
+          wsDash.getCell(r, 15).value = { formula: `IFERROR(N${r}/M${r},0)`, result: b.ewh > 0 ? b.qtyTotal / b.ewh : 0 };
+          wsDash.getCell(r, 15).numFmt = '#,##0';
+          for (let c = 4; c <= 15; c++) {
+            wsDash.getCell(r, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+            wsDash.getCell(r, c).border = thinBorder;
+          }
+        });
+
+        // ---------------------------------------------------------------------
+        // SHEET 2: PANDUAN
+        // ---------------------------------------------------------------------
+        const wsPanduan = wb.addWorksheet('Panduan', { properties: { tabColor: { argb: 'FF0F766E' } } });
+        wsPanduan.columns = [{ width: 6 }, { width: 28 }, { width: 70 }];
+        wsPanduan.getCell('A1').value = 'PANDUAN PENGGUNAAN JETTY DAILY COAL HANDLING DASHBOARD';
+        wsPanduan.getCell('A1').font = { size: 14, bold: true, color: { argb: 'FF0F3825' } };
+        const guideRows = [
+          ['1', 'Input_Hauling_SIP & MBG', 'Masukkan data hauling harian (Tanggal format YYYY-MM-DD, Shift, Kontraktor, Customer, Produk, Ritase, Tonase).'],
+          ['2', 'Input_Crushing', 'Masukkan jam operasi dan tonase hasil crushing setiap shift.'],
+          ['3', 'Input_Barging', 'Masukkan data tongkang (TB/BG), nomor SI, jam mulai/selesai, EWH, dan tonase. Rate (MT/h) terhitung otomatis.'],
+          ['4', 'Input_StockOpname', 'Update volume stockpile ROM & Crushed serta kualitas (CV, TS, ASH, TM).'],
+          ['5', 'Dashboard & Setup', 'Semua KPI di sheet Dashboard otomatis membaca rumus dari tab input & Setup. Ubah sel I3 di Dashboard untuk memilih tanggal tertentu.']
+        ];
+        styleTableHeader(wsPanduan.addRow(['No', 'Worksheet', 'Instruksi Operasional']), 'FF0F766E');
+        guideRows.forEach(gr => {
+          const row = wsPanduan.addRow(gr);
+          row.eachCell(c => { c.border = thinBorder; c.alignment = { wrapText: true, vertical: 'top' }; });
+        });
+
+        // ---------------------------------------------------------------------
+        // SHEET 3 & 4: INPUT HAULING SIP & MBG
+        // ---------------------------------------------------------------------
+        function buildHaulingSheet(name, tabHex, rows) {
+          const ws = wb.addWorksheet(name, { properties: { tabColor: { argb: tabHex } } });
+          ws.columns = [
+            { width: 14 }, { width: 11 }, { width: 16 }, { width: 14 },
+            { width: 14 }, { width: 10 }, { width: 14 }, { width: 28 }
+          ];
+          ws.getCell('A1').value = `${name} · DATA HAULING HARIAN`;
+          ws.getCell('A1').font = { size: 13, bold: true, color: { argb: 'FF14532D' } };
+          ws.addRow([]);
+          styleTableHeader(ws.addRow(['Tanggal', 'Shift', 'Kontraktor', 'Customer', 'Produk', 'Ritase', 'Qty (MT)', 'Keterangan']), tabHex);
+          rows.forEach(r => {
+            const row = ws.addRow([r.date, r.shift, r.contractor, r.customer, r.product, r.ritase, r.qty, r.note]);
+            row.getCell(7).numFmt = '#,##0.0';
+            row.eachCell(c => { c.border = thinBorder; });
+          });
+        }
+        buildHaulingSheet('Input_Hauling_SIP', 'FF15803D', appState.haulingSIP);
+        buildHaulingSheet('Input_Hauling_MBG', 'FF16A34A', appState.haulingMBG);
+
+        // ---------------------------------------------------------------------
+        // SHEET 5: INPUT CRUSHING
+        // ---------------------------------------------------------------------
+        const wsCrush = wb.addWorksheet('Input_Crushing', { properties: { tabColor: { argb: 'FFEA580C' } } });
+        wsCrush.columns = [{ width: 14 }, { width: 11 }, { width: 14 }, { width: 14 }, { width: 16 }, { width: 14 }, { width: 32 }];
+        wsCrush.getCell('A1').value = 'INPUT CRUSHING HARIAN';
+        wsCrush.getCell('A1').font = { size: 13, bold: true, color: { argb: 'FF9A3412' } };
+        wsCrush.addRow([]);
+        styleTableHeader(wsCrush.addRow(['Tanggal', 'Shift', 'Unit', 'Jam Jalan (h)', 'Produk', 'Qty (MT)', 'Catatan']), 'FFEA580C');
+        appState.crushing.forEach(r => {
+          const row = wsCrush.addRow([r.date, r.shift, r.unit, r.runHours, r.product, r.qty, r.note]);
+          row.getCell(4).numFmt = '#,##0.0';
+          row.getCell(6).numFmt = '#,##0.0';
+          row.eachCell(c => { c.border = thinBorder; });
+        });
+
+        // ---------------------------------------------------------------------
+        // SHEET 6: INPUT BARGING
+        // ---------------------------------------------------------------------
+        const wsBarge = wb.addWorksheet('Input_Barging', { properties: { tabColor: { argb: 'FF2563EB' } } });
+        wsBarge.columns = [
+          { width: 14 }, { width: 42 }, { width: 22 }, { width: 13 }, { width: 15 },
+          { width: 15 }, { width: 12 }, { width: 11 }, { width: 14 }, { width: 14 }, { width: 13 }
+        ];
+        wsBarge.getCell('A1').value = 'INPUT BARGING & SHIPPING SUMMARY';
+        wsBarge.getCell('A1').font = { size: 13, bold: true, color: { argb: 'FF1E3A8A' } };
+        wsBarge.addRow([]);
+        styleTableHeader(wsBarge.addRow(['Tanggal', 'Barge (TB / BG)', 'SI', 'Status', 'Start', 'Complete', 'Duration (h)', 'EWH (h)', 'Qty Today (MT)', 'Qty Total (MT)', 'Rate (MT/h)']), 'FF2563EB');
+        appState.barging.forEach((b, i) => {
+          const rIdx = 4 + i;
+          const row = wsBarge.addRow([
+            b.date, b.barge, b.si, b.status, b.start, b.complete,
+            b.duration, b.ewh, b.qtyToday, b.qtyTotal,
+            { formula: `IFERROR(J${rIdx}/H${rIdx},0)`, result: b.ewh > 0 ? b.qtyTotal / b.ewh : 0 }
+          ]);
+          row.getCell(9).numFmt = '#,##0.0';
+          row.getCell(10).numFmt = '#,##0.0';
+          row.getCell(11).numFmt = '#,##0';
+          row.eachCell(c => { c.border = thinBorder; });
+        });
+
+        // ---------------------------------------------------------------------
+        // SHEET 7: INPUT STOCK OPNAME
+        // ---------------------------------------------------------------------
+        const wsStock = wb.addWorksheet('Input_StockOpname', { properties: { tabColor: { argb: 'FF0E7490' } } });
+        wsStock.columns = [{ width: 12 }, { width: 18 }, { width: 18 }, { width: 16 }, { width: 12 }, { width: 10 }, { width: 10 }, { width: 10 }];
+        wsStock.getCell('A1').value = 'STOCK OPNAME & QUALITY';
+        wsStock.getCell('A1').font = { size: 13, bold: true, color: { argb: 'FF155E75' } };
+        wsStock.addRow([]);
+        styleTableHeader(wsStock.addRow(['Group', 'Stockpile', 'ROM Jetty Cap?', 'Qty (MT)', 'CV (arb)', 'TS (%)', 'ASH (%)', 'TM (%)']), 'FF0E7490');
+        appState.stockOpname.forEach(st => {
+          const row = wsStock.addRow([st.group, st.name, st.inJettyCap ? 'YA' : 'TIDAK', st.qty, st.cv, st.ts, st.ash, st.tm]);
+          row.getCell(4).numFmt = '#,##0.0';
+          row.eachCell(c => { c.border = thinBorder; });
+        });
+
+        // ---------------------------------------------------------------------
+        // SHEET 8: INPUT CATATAN
+        // ---------------------------------------------------------------------
+        const wsCat = wb.addWorksheet('Input_Catatan', { properties: { tabColor: { argb: 'FF475569' } } });
+        wsCat.columns = [{ width: 14 }, { width: 15 }, { width: 14 }, { width: 14 }, { width: 45 }, { width: 45 }];
+        wsCat.getCell('A1').value = 'CATATAN HARIAN & CUACA LAPANGAN';
+        wsCat.getCell('A1').font = { size: 13, bold: true, color: { argb: 'FF334155' } };
+        wsCat.addRow([]);
+        styleTableHeader(wsCat.addRow(['Tanggal', 'Cuaca', 'Rain (h)', 'Rainfall (mm)', 'Catatan Shift 1', 'Catatan Shift 2']), 'FF475569');
+        appState.catatan.forEach(c => {
+          const row = wsCat.addRow([c.date, c.weather, c.rainHours, c.rainfallMm, c.shift1, c.shift2]);
+          row.eachCell(cell => { cell.border = thinBorder; cell.alignment = { wrapText: true, vertical: 'top' }; });
+        });
+
+        // ---------------------------------------------------------------------
+        // SHEET 9: SETUP
+        // ---------------------------------------------------------------------
+        const wsSetup = wb.addWorksheet('Setup', { properties: { tabColor: { argb: 'FF1E3A8A' } } });
+        wsSetup.columns = [{ width: 28 }, { width: 42 }];
+        styleTableHeader(wsSetup.addRow(['Parameter', 'Nilai']), 'FF1E3A8A');
+        const setupEntries = [
+          ['Company Name', s.companyName],
+          ['Jetty Name', s.jettyName],
+          ['Location', s.location],
+          ['Period Name', s.periodName],
+          ['Period Start', s.periodStart],
+          ['Period End', s.periodEnd],
+          ['Plan Hauling / Day (MT)', s.planHaulingDay],
+          ['Plan Crushing / Day (MT)', s.planCrushingDay],
+          ['ROM Jetty Capacity (MT)', s.romJettyCapacity],
+          ['YTD Hauling Prior (MT)', s.ytdHaulingPrior],
+          ['YTD Crushing Prior (MT)', s.ytdCrushingPrior],
+          ['YTD Barging Prior (MT)', s.ytdBargingPrior]
+        ];
+        setupEntries.forEach(e => {
+          const row = wsSetup.addRow(e);
+          row.eachCell(c => { c.border = thinBorder; });
+        });
+
+        // ---------------------------------------------------------------------
+        // SHEET 10: DATA CHECK
+        // ---------------------------------------------------------------------
+        const wsCheck = wb.addWorksheet('Data_Check', { properties: { tabColor: { argb: 'FFB91C1C' } } });
+        wsCheck.columns = [{ width: 22 }, { width: 14 }, { width: 46 }, { width: 42 }];
+        wsCheck.getCell('A1').value = 'DATA CHECK & VALIDASI ANOMALI';
+        wsCheck.getCell('A1').font = { size: 13, bold: true, color: { argb: 'FF991B1B' } };
+        wsCheck.getCell('A3').value = 'Total Baris Perlu Dicek';
+        wsCheck.getCell('B3').value = m.totalHealthIssues;
+        wsCheck.getCell('B3').font = { bold: true, color: { argb: 'FFD97706' } };
+        wsCheck.addRow([]);
+        styleTableHeader(wsCheck.addRow(['Sheet Sumber', 'Tingkat', 'Temuan', 'Rekomendasi']), 'FFB91C1C');
+        m.dataCheckIssues.forEach(item => {
+          const row = wsCheck.addRow([item.sheet, item.severity, item.issue, item.recommendation]);
+          row.eachCell(c => { c.border = thinBorder; c.alignment = { wrapText: true }; });
+        });
+
+        // Generate & Trigger Download
+        const buffer = await wb.xlsx.writeBuffer();
+        const blob = new Blob([buffer], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Jetty_Daily_Coal_Handling_Dashboard.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+
+        showToast('File Jetty_Daily_Coal_Handling_Dashboard.xlsx berhasil diunduh!', 'success');
+      } catch (err) {
+        console.error('Gagal export Excel:', err);
+        showToast('Terjadi kendala saat membuat file Excel: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalText;
+      }
+    }
+
+    // Inisialisasi saat halaman siap
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+    });
+  </script>
+</body>
+</html>
